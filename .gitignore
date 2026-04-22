@@ -1,0 +1,7 @@
+build
+dist
+
+# Misc
+.DS_Store
+*.pem
+.idea

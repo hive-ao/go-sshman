@@ -1,0 +1,160 @@
+# sshman
+
+SSH 터널 관리 + SSH 접속을 위한 TUI 도구 (Go + bubbletea)  
+macOS · Windows 지원
+
+## 기능
+
+- **터널 관리** — `-N` 포트 포워딩 터널을 Space 한 번으로 시작/중지
+- **포트 충돌 자동 해결** — 이미 사용 중인 포트는 자동으로 랜덤 포트로 재배정
+- **SSH 접속** — Hosts 탭에서 `~/.ssh/config` 호스트로 바로 접속
+- **웹 UI** — 브라우저에서 터널 상태 확인 및 중지 (`http://localhost:포트`)
+- **필터링** — `/` 키로 터널·호스트 즉시 검색
+
+## 설치
+
+### macOS
+
+```bash
+# Apple Silicon (M1/M2/M3)
+cp sshman-darwin-arm64 /usr/local/bin/sshman
+chmod +x /usr/local/bin/sshman
+
+# Intel Mac
+cp sshman-darwin-amd64 /usr/local/bin/sshman
+chmod +x /usr/local/bin/sshman
+```
+
+> Gatekeeper 경고 시:
+> ```bash
+> xattr -dr com.apple.quarantine /usr/local/bin/sshman
+> ```
+
+### Windows
+
+```powershell
+# dist\sshman-windows-amd64.exe 를 PATH에 복사
+copy dist\sshman-windows-amd64.exe C:\Windows\System32\sshman.exe
+```
+
+## 실행
+
+```bash
+sshman
+```
+
+시작하면 터미널에 웹 UI 주소가 출력됩니다:
+
+```
+웹 UI: http://localhost:54321
+```
+
+## 화면 구성
+
+```
+  SSH Manager
+  Tunnels  |  Hosts
+
+  2/11 running  space/enter=접속·토글  a=추가  e=수정  d=삭제  /=필터
+  ● DEV_bastion
+    ssh -p 40022 admin@192.0.2.10   [enter=접속]
+  ● DEV_vault                              ⏱ 12m5s
+    ssh -o StrictHostKeyChecking=no -L 18200:10.0.0.1:18200 ...  [space=토글]
+  ○ STG_vault
+    ssh -o StrictHostKeyChecking=no -L 18200:10.0.0.2:18200 ...
+
+  tab:탭전환  q:종료  ctrl+k:전체중지  🌐 http://localhost:54321
+```
+
+### Tunnels 탭 (기본)
+
+| 키 | 동작 |
+|----|------|
+| `space` | 포트 포워딩 터널 시작/중지 |
+| `enter` | bastion 터널 SSH 터미널 직접 접속 |
+| `a` | 새 터널 추가 |
+| `e` | 선택된 터널 수정 |
+| `d` | 선택된 터널 삭제 |
+| `/` | 터널 이름 필터링 |
+| `ctrl+k` | 모든 터널 한 번에 중지 |
+| `tab` | Hosts 탭으로 전환 |
+| `q` / `ctrl+c` | 종료 (실행 중인 터널 전부 종료) |
+
+### Hosts 탭
+
+`~/.ssh/config`를 자동 파싱하여 Host 목록을 표시합니다.
+
+| 키 | 동작 |
+|----|------|
+| `enter` | 선택된 Host로 SSH 접속 |
+| `a` | 새 호스트 추가 |
+| `e` | 선택된 호스트 수정 |
+| `d` | 선택된 호스트 삭제 |
+| `/` | 호스트 이름 필터링 |
+| `tab` | Tunnels 탭으로 전환 |
+
+## 터널 상태 아이콘
+
+| 아이콘 | 상태 |
+|--------|------|
+| `●` (녹색) | Running — 포트 포워딩 활성 |
+| `✗` (빨강) | Error — 마지막 연결 실패 |
+| `○` (회색) | Stopped |
+
+## 포트 충돌 자동 해결
+
+같은 로컬 포트를 사용하는 터널을 여러 개 동시에 시작할 경우 (예: `DEV_vault`와 `STG_vault`가 모두 `18200` 포트 사용), 충돌 포트는 자동으로 사용 가능한 랜덤 포트로 교체됩니다.
+
+```
+터널 시작됨: STG_vault (포트 재배정: 18200→54892)
+```
+
+원본 설정은 변경되지 않으며 해당 실행 세션에만 적용됩니다.
+
+## 웹 UI
+
+앱 실행 시 자동으로 로컬 웹서버가 시작됩니다.  
+브라우저에서 터널 상태 확인 및 중지가 가능합니다 (5초 자동 새로고침).
+
+| 엔드포인트 | 설명 |
+|-----------|------|
+| `GET /` | 터널 상태 웹페이지 |
+| `GET /api/tunnels` | JSON 터널 상태 목록 |
+| `POST /api/stop/{name}` | 특정 터널 중지 |
+
+> 웹에서 터널 **시작**은 SSH 비밀번호/패스프레이즈 입력이 필요하므로 TUI에서만 가능합니다.
+
+## 설정 파일
+
+| 경로 | 설명 |
+|------|------|
+| `~/.config/sshman/config.json` | 터널·호스트 목록 저장 |
+| `~/.ssh/config` | SSH 호스트 설정 (읽기/쓰기) |
+| `~/.ssh/sshman-sockets/` | ControlMaster 소켓 디렉터리 |
+
+환경변수로 경로 재정의:
+
+```bash
+SSHMAN_CONFIG=/path/to/config.json sshman
+SSHMAN_SSH_CONFIG=/path/to/ssh_config sshman
+```
+
+## 소스에서 빌드
+
+```bash
+git clone ...
+cd sshman
+go mod tidy
+
+# macOS
+./build.sh
+
+# Windows (PowerShell)
+$env:GOOS="windows"; $env:GOARCH="amd64"
+go build -ldflags="-s -w" -o dist\sshman-windows-amd64.exe .\cmd\
+
+# 직접 실행
+go run ./cmd/
+```
+
+Go 1.24+ 필요.
