@@ -8,9 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"sshman/internal/config"
-	"sshman/internal/tunnel"
 	"sshman/internal/ui"
-	"sshman/internal/web"
 )
 
 func main() {
@@ -23,20 +21,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	mgr := tunnel.NewManager()
-
-	webSrv, err := web.NewServer(store, mgr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "웹서버 포트 할당 실패: %v\n", err)
-		log.Fatal(err)
-	}
-	go webSrv.Start()
-	fmt.Printf("웹 UI: http://localhost:%d\n", webSrv.Port())
-
-	m := ui.NewModelWithManager(store, mgr, webSrv.Port())
-
 	p := tea.NewProgram(
-		m,
+		ui.NewModel(store),
 		tea.WithAltScreen(),
 		tea.WithMouseCellMotion(),
 	)

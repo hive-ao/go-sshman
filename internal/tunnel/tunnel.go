@@ -202,6 +202,19 @@ func socketAlive(path string) bool {
 	return true
 }
 
+// ExtractLocalPort returns the local port from a -L localport:host:remoteport argument.
+func ExtractLocalPort(args []string) string {
+	for i, a := range args {
+		if a == "-L" && i+1 < len(args) {
+			colonIdx := strings.Index(args[i+1], ":")
+			if colonIdx > 0 {
+				return args[i+1][:colonIdx]
+			}
+		}
+	}
+	return ""
+}
+
 // FindFreePort returns an available local TCP port.
 func FindFreePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -107,6 +108,8 @@ func (t tunnelItem) Description() string {
 	hint := ""
 	if t.entry.IsInteractive() {
 		hint = lipgloss.NewStyle().Foreground(colorYellow).Render("  [enter=접속]")
+	} else if t.process.GetStatus() == tunnel.StatusRunning && tunnel.ExtractLocalPort(t.entry.Args) != "" {
+		hint = lipgloss.NewStyle().Foreground(colorGreen).Render("  [space=중지  o=브라우저]")
 	} else {
 		hint = lipgloss.NewStyle().Foreground(colorMuted).Render("  [space=토글]")
 	}
@@ -154,25 +157,27 @@ type appStatusMsg string
 // ─────────────────────────────────────────────────────────────────────────────
 
 type keyMap struct {
-	SwitchTab key.Binding
-	Enter     key.Binding
-	Toggle    key.Binding
-	Add       key.Binding
-	Edit      key.Binding
-	Delete    key.Binding
-	StopAll   key.Binding
-	Quit      key.Binding
+	SwitchTab   key.Binding
+	Enter       key.Binding
+	Toggle      key.Binding
+	OpenBrowser key.Binding
+	Add         key.Binding
+	Edit        key.Binding
+	Delete      key.Binding
+	StopAll     key.Binding
+	Quit        key.Binding
 }
 
 var keys = keyMap{
-	SwitchTab: key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "탭전환")),
-	Enter:     key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "접속/토글")),
-	Toggle:    key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "시작/중지")),
-	Add:       key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "추가")),
-	Edit:      key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "수정")),
-	Delete:    key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "삭제")),
-	StopAll:   key.NewBinding(key.WithKeys("ctrl+k"), key.WithHelp("ctrl+k", "전체중지")),
-	Quit:      key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "종료")),
+	SwitchTab:   key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "탭전환")),
+	Enter:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "접속/토글")),
+	Toggle:      key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "시작/중지")),
+	OpenBrowser: key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "브라우저 열기")),
+	Add:         key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "추가")),
+	Edit:        key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "수정")),
+	Delete:      key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "삭제")),
+	StopAll:     key.NewBinding(key.WithKeys("ctrl+k"), key.WithHelp("ctrl+k", "전체중지")),
+	Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "종료")),
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -186,7 +191,6 @@ type Model struct {
 	tunnelList    list.Model
 	hostList      list.Model
 	width, height int
-	webPort       int
 
 	// Status bar
 	statusMsg    string
@@ -201,10 +205,7 @@ type Model struct {
 }
 
 func NewModel(store *config.Store) Model {
-	return NewModelWithManager(store, tunnel.NewManager(), 0)
-}
-
-func NewModelWithManager(store *config.Store, mgr *tunnel.Manager, webPort int) Model {
+	mgr := tunnel.NewManager()
 	tItems := makeTunnelItems(store.Tunnels, mgr)
 	hItems := makeHostItems(store.Hosts)
 
@@ -217,7 +218,6 @@ func NewModelWithManager(store *config.Store, mgr *tunnel.Manager, webPort int) 
 		activeTab:  TabTunnels,
 		tunnelList: tList,
 		hostList:   hList,
-		webPort:    webPort,
 	}
 }
 
@@ -374,6 +374,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
+		// ── open browser (o) ────────────────────────────────────────────────
+		case key.Matches(msg, keys.OpenBrowser):
+			if m.activeTab == TabTunnels {
+				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
+					return m, m.openBrowser(item)
+				}
+			}
+
 		// ── enter / space (tunnel toggle / ssh connect) ─────────────────────
 		case key.Matches(msg, keys.Enter), key.Matches(msg, keys.Toggle):
 			if m.activeTab == TabHosts {
@@ -512,6 +520,29 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // ─────────────────────────────────────────────────────────────────────────────
 // SSH execution — tea.ExecProcess suspends TUI, gives full terminal to SSH
 // ─────────────────────────────────────────────────────────────────────────────
+
+// openBrowser opens the tunnel's forwarded URL in the system default browser.
+func (m Model) openBrowser(item tunnelItem) tea.Cmd {
+	port := tunnel.ExtractLocalPort(item.entry.Args)
+	if port == "" {
+		return setStatus("포트 포워딩 터널이 아닙니다: " + item.entry.Name)
+	}
+	if !item.process.IsRunning() {
+		return setStatus("터널을 먼저 시작하세요: " + item.entry.Name)
+	}
+	url := "http://localhost:" + port
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("cmd", "/c", "start", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+	return setStatus("브라우저 열기: " + url)
+}
 
 // execSSH hands the terminal fully to SSH (interactive session or bastion).
 func (m Model) execSSH(command string, args []string) tea.Cmd {
@@ -654,11 +685,7 @@ func (m Model) View() string {
 	if m.statusMsg != "" && time.Now().Before(m.statusExpiry) {
 		status = lipgloss.NewStyle().Foreground(colorYellow).Render("  " + m.statusMsg)
 	}
-	webInfo := ""
-	if m.webPort > 0 {
-		webInfo = lipgloss.NewStyle().Foreground(colorAccent).Render(fmt.Sprintf("  🌐 http://localhost:%d", m.webPort))
-	}
-	footer := helpStyle.Render("  tab:탭전환  q:종료  ctrl+k:전체중지") + webInfo + status
+	footer := helpStyle.Render("  tab:탭전환  q:종료  ctrl+k:전체중지  o:브라우저열기") + status
 	sb.WriteString("\n" + footer)
 
 	return lipgloss.NewStyle().Background(colorBg).Width(m.width).Render(sb.String())

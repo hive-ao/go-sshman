@@ -6,9 +6,9 @@ macOS · Windows 지원
 ## 기능
 
 - **터널 관리** — `-N` 포트 포워딩 터널을 Space 한 번으로 시작/중지
+- **브라우저 열기** — 터널이 실행 중일 때 `o` 키로 `http://localhost:포트` 를 기본 브라우저에서 바로 오픈
 - **포트 충돌 자동 해결** — 이미 사용 중인 포트는 자동으로 랜덤 포트로 재배정
 - **SSH 접속** — Hosts 탭에서 `~/.ssh/config` 호스트로 바로 접속
-- **웹 UI** — 브라우저에서 터널 상태 확인 및 중지 (`http://localhost:포트`)
 - **필터링** — `/` 키로 터널·호스트 즉시 검색
 
 ## 설치
@@ -43,12 +43,6 @@ copy dist\sshman-windows-amd64.exe C:\Windows\System32\sshman.exe
 sshman
 ```
 
-시작하면 터미널에 웹 UI 주소가 출력됩니다:
-
-```
-웹 UI: http://localhost:54321
-```
-
 ## 화면 구성
 
 ```
@@ -59,11 +53,11 @@ sshman
   ● DEV_bastion
     ssh -p 40022 admin@192.0.2.10   [enter=접속]
   ● DEV_vault                              ⏱ 12m5s
-    ssh -o StrictHostKeyChecking=no -L 18200:10.0.0.1:18200 ...  [space=토글]
+    ssh -o StrictHostKeyChecking=no -L 18200:10.0.0.1:18200 ...  [space=중지  o=브라우저]
   ○ STG_vault
-    ssh -o StrictHostKeyChecking=no -L 18200:10.0.0.2:18200 ...
+    ssh -o StrictHostKeyChecking=no -L 18200:10.0.0.2:18200 ...  [space=토글]
 
-  tab:탭전환  q:종료  ctrl+k:전체중지  🌐 http://localhost:54321
+  tab:탭전환  q:종료  ctrl+k:전체중지  o:브라우저열기
 ```
 
 ### Tunnels 탭 (기본)
@@ -72,6 +66,7 @@ sshman
 |----|------|
 | `space` | 포트 포워딩 터널 시작/중지 |
 | `enter` | bastion 터널 SSH 터미널 직접 접속 |
+| `o` | 실행 중인 터널의 `http://localhost:포트` 를 기본 브라우저로 열기 |
 | `a` | 새 터널 추가 |
 | `e` | 선택된 터널 수정 |
 | `d` | 선택된 터널 삭제 |
@@ -111,18 +106,16 @@ sshman
 
 원본 설정은 변경되지 않으며 해당 실행 세션에만 적용됩니다.
 
-## 웹 UI
+## 브라우저로 터널 열기
 
-앱 실행 시 자동으로 로컬 웹서버가 시작됩니다.  
-브라우저에서 터널 상태 확인 및 중지가 가능합니다 (5초 자동 새로고침).
+포트 포워딩 터널(`-N`)이 **실행 중**일 때 `o` 키를 누르면 해당 터널의 로컬 포트를 기본 브라우저로 바로 엽니다.
 
-| 엔드포인트 | 설명 |
-|-----------|------|
-| `GET /` | 터널 상태 웹페이지 |
-| `GET /api/tunnels` | JSON 터널 상태 목록 |
-| `POST /api/stop/{name}` | 특정 터널 중지 |
+```
+DEV_vault  (-L 18200:...)  실행 중  →  o 키  →  http://localhost:18200
+DEV_config (-L 8888:...)   실행 중  →  o 키  →  http://localhost:8888
+```
 
-> 웹에서 터널 **시작**은 SSH 비밀번호/패스프레이즈 입력이 필요하므로 TUI에서만 가능합니다.
+터널이 중지 상태이면 먼저 `space` 로 시작한 뒤 `o` 를 누르세요.
 
 ## 설정 파일
 
