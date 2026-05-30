@@ -72,13 +72,14 @@ func (e Entry) IsInteractive() bool {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Process struct {
-	Entry     Entry
-	status    Status
-	errMsg    string
-	startedAt time.Time
-	socketPath string
-	bgCmd     *exec.Cmd
-	mu        sync.Mutex
+	Entry         Entry
+	status        Status
+	errMsg        string
+	startedAt     time.Time
+	socketPath    string
+	bgCmd         *exec.Cmd
+	remappedPorts map[string]string // old→new port mapping for current session
+	mu            sync.Mutex
 }
 
 func socketDir() string {
@@ -133,7 +134,7 @@ func (p *Process) MarkRunning() {
 	p.errMsg = ""
 }
 
-// MarkStopped resets state.
+// MarkStopped resets state and clears any port remapping.
 func (p *Process) MarkStopped(reason string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -144,6 +145,36 @@ func (p *Process) MarkStopped(reason string) {
 		p.status = StatusStopped
 		p.errMsg = ""
 	}
+	p.remappedPorts = nil
+}
+
+// SetRemappedPorts stores the old→new port mapping for the current session.
+func (p *Process) SetRemappedPorts(m map[string]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(m) == 0 {
+		p.remappedPorts = nil
+		return
+	}
+	cp := make(map[string]string, len(m))
+	for k, v := range m {
+		cp[k] = v
+	}
+	p.remappedPorts = cp
+}
+
+// RemappedPorts returns a copy of the current port remapping (nil if none).
+func (p *Process) RemappedPorts() map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.remappedPorts) == 0 {
+		return nil
+	}
+	cp := make(map[string]string, len(p.remappedPorts))
+	for k, v := range p.remappedPorts {
+		cp[k] = v
+	}
+	return cp
 }
 
 // Stop kills the ControlMaster socket.

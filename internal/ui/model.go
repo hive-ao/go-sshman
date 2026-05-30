@@ -113,8 +113,16 @@ func (t tunnelItem) Description() string {
 		full = full[:69] + "..."
 	}
 	uptime := ""
+	remap := ""
 	if t.process.GetStatus() == tunnel.StatusRunning {
 		uptime = "  ⏱ " + t.process.Uptime()
+		if ports := t.process.RemappedPorts(); len(ports) > 0 {
+			var parts []string
+			for old, newp := range ports {
+				parts = append(parts, old+"→"+newp)
+			}
+			remap = "  " + lipgloss.NewStyle().Foreground(colorYellow).Render("⚠ "+strings.Join(parts, ", "))
+		}
 	}
 	hint := ""
 	if t.entry.IsInteractive() {
@@ -124,7 +132,7 @@ func (t tunnelItem) Description() string {
 	} else {
 		hint = lipgloss.NewStyle().Foreground(colorMuted).Render("  [space=토글]")
 	}
-	return lipgloss.NewStyle().Foreground(colorMuted).Render(full) + uptime + hint
+	return lipgloss.NewStyle().Foreground(colorMuted).Render(full) + uptime + remap + hint
 }
 
 func (t tunnelItem) FilterValue() string { return t.entry.Env + " " + t.entry.Name }
@@ -564,6 +572,12 @@ func (m Model) openBrowser(item tunnelItem) tea.Cmd {
 	if !item.process.IsRunning() {
 		return setStatus("터널을 먼저 시작하세요: " + item.entry.Name)
 	}
+	// 포트가 재배정된 경우 실제 바인딩된 포트 사용
+	if remapped := item.process.RemappedPorts(); len(remapped) > 0 {
+		if newPort, ok := remapped[port]; ok {
+			port = newPort
+		}
+	}
 	url := "http://localhost:" + port
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -596,6 +610,7 @@ func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		if tunnel.SocketAlive(p.SocketPath()) {
 			p.MarkRunning()
+			p.SetRemappedPorts(remapped)
 			msg := "터널 시작됨: " + p.Entry.Name
 			if len(remapped) > 0 {
 				var parts []string
