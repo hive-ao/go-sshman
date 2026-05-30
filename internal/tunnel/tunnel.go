@@ -112,6 +112,7 @@ func (p *Process) BuildForegroundArgs() (string, []string) {
 		"-S", sock,
 		"-o", "ControlPersist=yes",
 		"-o", "StrictHostKeyChecking=no",
+		"-o", "ConnectTimeout=15",
 	}
 	// Rebuild args: strip any existing -o StrictHostKeyChecking=no to avoid dup
 	var cleaned []string

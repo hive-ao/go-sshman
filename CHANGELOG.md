@@ -6,3 +6,4 @@
 포트 재배정 정보 리스트 상시 표시, 브라우저 열기 재배정 포트 반영.
 복제 터널 독립 실행·재시작 버그 수정 (Manager 키·소켓 경로를 env/name 기준으로 변경).
 signal handler os.Exit 버그 수정 — 터미널 raw 모드 잔류 및 SSH orphan 프로세스 문제 해결.
+SSH ConnectTimeout=15 추가 — bastion 연결 불가 시 무한 대기 방지.
