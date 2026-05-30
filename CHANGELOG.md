@@ -5,4 +5,4 @@
 환경(env) 분류 필드 도입, `(env, name)` 중복 제한, SSH config 명시적 내보내기(`ctrl+e`), 복제 기능(`c`), config.json 마이그레이션(중복 19개 제거, 접두사 분리).
 포트 재배정 정보 리스트 상시 표시, 브라우저 열기 재배정 포트 반영.
 복제 터널 독립 실행·재시작 버그 수정 (Manager 키·소켓 경로를 env/name 기준으로 변경).
-종료 시 터널 완전 정리 (SIGINT/SIGTERM 핸들러 추가), 시작 시 잔여 소켓 강제 정리.
+signal handler os.Exit 버그 수정 — 터미널 raw 모드 잔류 및 SSH orphan 프로세스 문제 해결.

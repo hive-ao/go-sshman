@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/signal"
-	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -31,15 +29,6 @@ func main() {
 
 	mgr := tunnel.NewManager()
 
-	// SIGINT / SIGTERM 수신 시 터널을 모두 종료하고 나서 exit
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sig
-		mgr.StopAll()
-		os.Exit(0)
-	}()
-
 	p := tea.NewProgram(
 		ui.NewModel(store, mgr),
 		tea.WithAltScreen(),
@@ -51,6 +40,6 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// 정상 종료(q 키) 시에도 보장
+	// q 키, ctrl+c 어느 경로든 bubbletea 정상 종료 후 터널 전체 중지
 	mgr.StopAll()
 }
