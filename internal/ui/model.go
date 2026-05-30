@@ -230,9 +230,9 @@ type Model struct {
 	pendingIdx int
 }
 
-// NewModel constructs the root model from a loaded Store.
-func NewModel(store *config.Store) Model {
-	mgr := tunnel.NewManager()
+// NewModel constructs the root model from a loaded Store and an external Manager.
+// The caller owns the Manager lifecycle (cleanup on exit).
+func NewModel(store *config.Store, mgr *tunnel.Manager) Model {
 	tItems := makeTunnelItems(store.Tunnels, mgr)
 	hItems := makeHostItems(store.Hosts)
 

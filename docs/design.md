@@ -115,7 +115,12 @@ SSH 패스워드·키 passphrase 입력이 필요하므로 최초 연결은 포�
 
 **Manager 키와 소켓 경로**: `entryKey(env, name)` 함수로 `env/name` 형식의 키를 생성한다 (env 없으면 `name`만). 소켓 경로도 같은 키 기반으로 생성(`dev_vault.sock`)하여, 이름이 같고 env가 다른 터널이 프로세스·소켓을 공유하는 문제를 방지한다.
 
-**재시작 시 상태 복원**: `GetOrCreate`에서 프로세스를 새로 생성할 때 소켓 파일이 살아 있으면 즉시 `StatusRunning`으로 초기화한다. 이전 세션에서 실행 중이던 터널이 sshman 재시작 후에도 Running 상태로 표시되며, 중지 없이 바로 사용 가능하다.
+**종료 시 전체 정리**: sshman 종료 방법과 무관하게(`q` 키, SIGINT, SIGTERM) 항상 모든 터널을 중지한다.
+- `q` 키: Update에서 `StopAll()` 호출 후 `tea.Quit`
+- SIGINT/SIGTERM: `main.go` 시그널 핸들러에서 `StopAll()` 호출 후 `os.Exit(0)`
+- 정상 종료: `p.Run()` 반환 후 `main.go`에서 `StopAll()` 재호출
+
+**시작 시 잔여 소켓 정리**: `tunnel.CleanupAllSockets()`가 `~/.ssh/sshman-sockets/` 디렉터리의 모든 소켓을 `ssh -O exit` 후 삭제한다. 비정상 종료로 소켓이 남아있어도 다음 실행에서 깨끗하게 시작한다.
 
 ---
 

@@ -352,14 +352,27 @@ func (m *Manager) GetOrCreate(e Entry) *Process {
 		return p
 	}
 	p := &Process{Entry: e, status: StatusStopped}
-	// Restore running state if the ControlMaster socket is still alive
-	// from a previous session.
-	if socketAlive(p.SocketPath()) {
-		p.status = StatusRunning
-		p.startedAt = time.Now()
-	}
 	m.procs[key] = p
 	return p
+}
+
+// CleanupAllSockets kills and removes every socket file in the sshman socket
+// directory. Call at startup to clear stale sockets from previous unclean exits.
+func CleanupAllSockets() {
+	dir := socketDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		cmd := exec.Command("ssh", "-S", path, "-O", "exit", "placeholder")
+		_ = cmd.Run()
+		_ = os.Remove(path)
+	}
 }
 
 // Get returns the process for the given env and name.
