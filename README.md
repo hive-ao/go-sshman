@@ -11,31 +11,41 @@ macOS · Windows 지원
 - **SSH 접속** — Hosts 탭에서 `~/.ssh/config` 호스트로 바로 접속
 - **필터링** — `/` 키로 터널·호스트 즉시 검색
 
-## 설치
+## 빌드 및 설치
 
-### macOS
+### macOS (소스 빌드 후 설치)
 
 ```bash
-# Apple Silicon (M1/M2/M3)
-cp sshman-darwin-arm64 /usr/local/bin/sshman
+# 1. 빌드 (dist/ 에 arm64·amd64 바이너리 생성)
+./build.sh
+
+# 2. 설치 — Apple Silicon (M1/M2/M3/M4)
+cp dist/sshman-darwin-arm64 /usr/local/bin/sshman
 chmod +x /usr/local/bin/sshman
 
-# Intel Mac
-cp sshman-darwin-amd64 /usr/local/bin/sshman
+# 2. 설치 — Intel Mac
+cp dist/sshman-darwin-amd64 /usr/local/bin/sshman
 chmod +x /usr/local/bin/sshman
 ```
 
-> Gatekeeper 경고 시:
+> **Gatekeeper 경고 시** (처음 실행할 때 "개발자를 확인할 수 없음" 메시지):
 > ```bash
 > xattr -dr com.apple.quarantine /usr/local/bin/sshman
 > ```
 
-### Windows
+### Windows (소스 빌드 후 설치)
+
+PowerShell 또는 명령 프롬프트에서 실행:
 
 ```powershell
-# dist\sshman-windows-amd64.exe 를 PATH에 복사
+# 1. 빌드 (dist\ 에 바이너리 생성)
+.\build.bat
+
+# 2. 설치 — PATH가 잡힌 폴더에 복사
 copy dist\sshman-windows-amd64.exe C:\Windows\System32\sshman.exe
 ```
+
+> `C:\Windows\System32` 대신 `%USERPROFILE%\bin` 등 사용자 PATH 폴더를 사용해도 됩니다.
 
 ## 실행
 
