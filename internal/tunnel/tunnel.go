@@ -93,7 +93,11 @@ func (p *Process) SocketPath() string {
 	if p.socketPath != "" {
 		return p.socketPath
 	}
-	safe := strings.NewReplacer("/", "_", " ", "_", ":", "_", "@", "_").Replace(p.Entry.Name)
+	key := p.Entry.Name
+	if p.Entry.Env != "" {
+		key = p.Entry.Env + "/" + p.Entry.Name
+	}
+	safe := strings.NewReplacer("/", "_", " ", "_", ":", "_", "@", "_").Replace(key)
 	p.socketPath = filepath.Join(socketDir(), safe+".sock")
 	return p.socketPath
 }
@@ -183,6 +187,7 @@ func (p *Process) Stop() error {
 	sock := p.SocketPath()
 	p.status = StatusStopped
 	p.errMsg = ""
+	p.remappedPorts = nil
 	p.mu.Unlock()
 
 	// Send exit command to ControlMaster
@@ -342,19 +347,28 @@ func NewManager() *Manager {
 func (m *Manager) GetOrCreate(e Entry) *Process {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if p, ok := m.procs[e.Name]; ok {
+	key := entryKey(e.Env, e.Name)
+	if p, ok := m.procs[key]; ok {
 		return p
 	}
 	p := &Process{Entry: e, status: StatusStopped}
-	m.procs[e.Name] = p
+	m.procs[key] = p
 	return p
 }
 
-func (m *Manager) Get(name string) (*Process, bool) {
+// Get returns the process for the given env and name.
+func (m *Manager) Get(env, name string) (*Process, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	p, ok := m.procs[name]
+	p, ok := m.procs[entryKey(env, name)]
 	return p, ok
+}
+
+func entryKey(env, name string) string {
+	if env != "" {
+		return env + "/" + name
+	}
+	return name
 }
 
 func (m *Manager) StopAll() {

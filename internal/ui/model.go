@@ -488,7 +488,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			err = m.store.AddTunnel(val)
 		} else {
 			err = m.store.UpdateTunnel(m.pendingIdx, val)
-			if p, ok := m.tunnelMgr.Get(val.Name); ok {
+			if p, ok := m.tunnelMgr.Get(val.Env, val.Name); ok {
 				_ = p.Stop()
 			}
 		}
@@ -541,7 +541,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			name := ""
 			if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
 				name = config.EntryLabel(item.entry.Env, item.entry.Name)
-				if p, ok := m.tunnelMgr.Get(item.entry.Name); ok {
+				if p, ok := m.tunnelMgr.Get(item.entry.Env, item.entry.Name); ok {
 					_ = p.Stop()
 				}
 			}
@@ -691,7 +691,7 @@ func (m Model) View() string {
 	if m.activeTab == TabTunnels {
 		running := 0
 		for _, e := range m.store.Tunnels {
-			if p, ok := m.tunnelMgr.Get(e.Name); ok && p.IsRunning() {
+			if p, ok := m.tunnelMgr.Get(e.Env, e.Name); ok && p.IsRunning() {
 				running++
 			}
 		}

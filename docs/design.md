@@ -113,6 +113,8 @@ SSH 패스워드·키 passphrase 입력이 필요하므로 최초 연결은 포�
 
 재배정 정보는 `Process.remappedPorts`에 저장되어 터널이 실행 중인 동안 리스트 Description에 `⚠ 40022→54892` 형식으로 상시 표시된다. 중지 시 초기화. `openBrowser`도 재배정된 포트를 우선 사용한다.
 
+**Manager 키와 소켓 경로**: `entryKey(env, name)` 함수로 `env/name` 형식의 키를 생성한다 (env 없으면 `name`만). 소켓 경로도 같은 키 기반으로 생성(`dev_vault.sock`)하여, 이름이 같고 env가 다른 터널이 프로세스·소켓을 공유하는 문제를 방지한다.
+
 ---
 
 ## 설정 파일 관리
