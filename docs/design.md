@@ -111,6 +111,8 @@ SSH 패스워드·키 passphrase 입력이 필요하므로 최초 연결은 포�
 
 `tunnel.PatchPortConflicts(args)` — 시작 직전에 `-L localPort:...` 형태의 포트가 이미 사용 중이면 `net.Listen("tcp", "127.0.0.1:0")`으로 빈 포트를 찾아 대체한다. 원본 `config.TunnelEntry.Args`는 수정하지 않는다 (세션 한정).
 
+재배정 정보는 `Process.remappedPorts`에 저장되어 터널이 실행 중인 동안 리스트 Description에 `⚠ 40022→54892` 형식으로 상시 표시된다. 중지 시 초기화. `openBrowser`도 재배정된 포트를 우선 사용한다.
+
 ---
 
 ## 설정 파일 관리
