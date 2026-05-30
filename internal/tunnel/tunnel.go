@@ -352,6 +352,12 @@ func (m *Manager) GetOrCreate(e Entry) *Process {
 		return p
 	}
 	p := &Process{Entry: e, status: StatusStopped}
+	// Restore running state if the ControlMaster socket is still alive
+	// from a previous session.
+	if socketAlive(p.SocketPath()) {
+		p.status = StatusRunning
+		p.startedAt = time.Now()
+	}
 	m.procs[key] = p
 	return p
 }
