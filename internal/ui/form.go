@@ -1,3 +1,5 @@
+// @author Seok Kyun. Choi.
+// @since 2026-05-30
 package ui
 
 import (
@@ -14,6 +16,7 @@ import (
 // FormMode
 // ─────────────────────────────────────────────────────────────────────────────
 
+// FormMode represents which overlay is currently active.
 type FormMode int
 
 const (
@@ -26,9 +29,31 @@ const (
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TunnelForm  (Name / Command / Args)
+// Shared input builder
 // ─────────────────────────────────────────────────────────────────────────────
 
+func makeTextInput(placeholder, val string, width int) textinput.Model {
+	ti := textinput.New()
+	ti.Placeholder = placeholder
+	ti.SetValue(val)
+	ti.Width = width
+	ti.PromptStyle = lipgloss.NewStyle().Foreground(colorAccent)
+	ti.TextStyle = lipgloss.NewStyle().Foreground(colorFg)
+	return ti
+}
+
+func envPlaceholder(envs []string) string {
+	if len(envs) > 0 {
+		return "환경 (" + strings.Join(envs, " / ") + ")"
+	}
+	return "환경 (예: dev)"
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TunnelForm  (Env / Name / Command / Args)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// TunnelForm is the overlay form for adding or editing a tunnel entry.
 type TunnelForm struct {
 	fields  []textinput.Model
 	focused int
@@ -37,38 +62,33 @@ type TunnelForm struct {
 }
 
 const (
-	tfName = iota
+	tfEnv = iota
+	tfName
 	tfCommand
 	tfArgs
 )
 
-func newTunnelForm(t *config.TunnelEntry, editIdx int) TunnelForm {
-	makeInput := func(placeholder string, val string, w int) textinput.Model {
-		ti := textinput.New()
-		ti.Placeholder = placeholder
-		ti.SetValue(val)
-		ti.Width = w
-		ti.PromptStyle = lipgloss.NewStyle().Foreground(colorAccent)
-		ti.TextStyle = lipgloss.NewStyle().Foreground(colorFg)
-		return ti
-	}
-
-	name, cmd, args := "", "ssh", ""
+// newTunnelForm creates a TunnelForm pre-filled with t (nil for add).
+func newTunnelForm(t *config.TunnelEntry, editIdx int, envs []string) TunnelForm {
+	env, name, cmd, args := "", "", "ssh", ""
 	if t != nil {
+		env  = t.Env
 		name = t.Name
-		cmd = t.Command
+		cmd  = t.Command
 		args = strings.Join(t.Args, " ")
 	}
 
 	fields := []textinput.Model{
-		makeInput("터널 이름 (예: DEV_vault)", name, 40),
-		makeInput("커맨드 (예: ssh)", cmd, 40),
-		makeInput("인자 (예: -o StrictHostKeyChecking=no -L 8888:10.0.0.1:8888 -p 40022 -N user@host)", args, 80),
+		makeTextInput(envPlaceholder(envs), env, 30),
+		makeTextInput("터널 이름 (예: vault)", name, 40),
+		makeTextInput("커맨드 (예: ssh)", cmd, 40),
+		makeTextInput("인자 (예: -L 8888:10.0.0.1:8888 -p 40022 -N user@host)", args, 80),
 	}
+	fields[tfEnv].CharLimit = 30
+	fields[tfName].CharLimit = 60
+	fields[tfCommand].CharLimit = 20
+	fields[tfArgs].CharLimit = 300
 	fields[0].Focus()
-	fields[0].CharLimit = 60
-	fields[1].CharLimit = 20
-	fields[2].CharLimit = 300
 
 	return TunnelForm{fields: fields, focused: 0, editIdx: editIdx}
 }
@@ -101,36 +121,37 @@ func (f *TunnelForm) Update(msg tea.KeyMsg) (done bool, cancelled bool) {
 	return false, false
 }
 
+// Value returns the TunnelEntry represented by the form's current input.
 func (f *TunnelForm) Value() config.TunnelEntry {
+	env  := strings.TrimSpace(f.fields[tfEnv].Value())
 	name := strings.TrimSpace(f.fields[tfName].Value())
 	cmd  := strings.TrimSpace(f.fields[tfCommand].Value())
 	if cmd == "" {
 		cmd = "ssh"
 	}
 	rawArgs := strings.TrimSpace(f.fields[tfArgs].Value())
-	args := splitArgs(rawArgs)
-	return config.TunnelEntry{Name: name, Command: cmd, Args: args}
+	return config.TunnelEntry{Env: env, Name: name, Command: cmd, Args: splitArgs(rawArgs)}
 }
 
 func (f *TunnelForm) View(width int) string {
-	labels := []string{"이름     ", "커맨드   ", "인자     "}
+	labels := []string{"환경     ", "이름     ", "커맨드   ", "인자     "}
 	var sb strings.Builder
 	sb.WriteString(formTitleStyle.Render(" 터널 편집 ") + "\n\n")
 	for i, field := range f.fields {
-		label := formLabelStyle.Render(labels[i])
-		sb.WriteString(label + " " + field.View() + "\n\n")
+		sb.WriteString(formLabelStyle.Render(labels[i]) + " " + field.View() + "\n\n")
 	}
 	if f.err != "" {
-		sb.WriteString(errorStyle.Render("  ✗ " + f.err) + "\n\n")
+		sb.WriteString(errorStyle.Render("  ✗ "+f.err) + "\n\n")
 	}
 	sb.WriteString(formHelpStyle.Render("  tab/↑↓:이동   enter:다음/확인   esc:취소"))
 	return formBoxStyle.Width(width - 6).Render(sb.String())
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// HostForm  (Name / HostName / User / Port / ProxyJump / IdentityFile)
+// HostForm  (Env / Name / HostName / User / Port / ProxyJump / IdentityFile)
 // ─────────────────────────────────────────────────────────────────────────────
 
+// HostForm is the overlay form for adding or editing a host entry.
 type HostForm struct {
 	fields  []textinput.Model
 	focused int
@@ -139,7 +160,8 @@ type HostForm struct {
 }
 
 const (
-	hfName = iota
+	hfEnv = iota
+	hfName
 	hfHostName
 	hfUser
 	hfPort
@@ -147,19 +169,11 @@ const (
 	hfIdentityFile
 )
 
-func newHostForm(h *config.HostEntry, editIdx int) HostForm {
-	makeInput := func(placeholder string, val string, w int) textinput.Model {
-		ti := textinput.New()
-		ti.Placeholder = placeholder
-		ti.SetValue(val)
-		ti.Width = w
-		ti.PromptStyle = lipgloss.NewStyle().Foreground(colorAccent)
-		ti.TextStyle = lipgloss.NewStyle().Foreground(colorFg)
-		return ti
-	}
-
-	name, hostname, user, port, proxy, idfile := "", "", "", "40022", "", ""
+// newHostForm creates a HostForm pre-filled with h (nil for add).
+func newHostForm(h *config.HostEntry, editIdx int, envs []string) HostForm {
+	env, name, hostname, user, port, proxy, idfile := "", "", "", "", "40022", "", ""
 	if h != nil {
+		env      = h.Env
 		name     = h.Name
 		hostname = h.HostName
 		user     = h.User
@@ -169,12 +183,13 @@ func newHostForm(h *config.HostEntry, editIdx int) HostForm {
 	}
 
 	fields := []textinput.Model{
-		makeInput("호스트 별칭 (예: dev)", name, 30),
-		makeInput("IP / 도메인 (예: 10.0.0.7)", hostname, 30),
-		makeInput("유저명 (예: admin)", user, 20),
-		makeInput("포트 (기본 40022)", port, 10),
-		makeInput("ProxyJump (예: bastion-dev)", proxy, 30),
-		makeInput("IdentityFile (예: ~/.ssh/id_rsa)", idfile, 40),
+		makeTextInput(envPlaceholder(envs), env, 30),
+		makeTextInput("호스트 별칭 (예: bastion)", name, 30),
+		makeTextInput("IP / 도메인 (예: 10.0.0.7)", hostname, 30),
+		makeTextInput("유저명 (예: admin)", user, 20),
+		makeTextInput("포트 (기본 40022)", port, 10),
+		makeTextInput("ProxyJump (예: dev-bastion)", proxy, 30),
+		makeTextInput("IdentityFile (예: ~/.ssh/id_rsa)", idfile, 40),
 	}
 	fields[0].Focus()
 
@@ -209,12 +224,14 @@ func (f *HostForm) Update(msg tea.KeyMsg) (done bool, cancelled bool) {
 	return false, false
 }
 
+// Value returns the HostEntry represented by the form's current input.
 func (f *HostForm) Value() config.HostEntry {
 	port := strings.TrimSpace(f.fields[hfPort].Value())
 	if port == "" {
 		port = "40022"
 	}
 	return config.HostEntry{
+		Env:          strings.TrimSpace(f.fields[hfEnv].Value()),
 		Name:         strings.TrimSpace(f.fields[hfName].Value()),
 		HostName:     strings.TrimSpace(f.fields[hfHostName].Value()),
 		User:         strings.TrimSpace(f.fields[hfUser].Value()),
@@ -226,21 +243,21 @@ func (f *HostForm) Value() config.HostEntry {
 
 func (f *HostForm) View(width int) string {
 	labels := []string{
-		"별칭        ",
-		"HostName    ",
-		"User        ",
-		"Port        ",
-		"ProxyJump   ",
-		"IdentityFile",
+		"환경         ",
+		"별칭         ",
+		"HostName     ",
+		"User         ",
+		"Port         ",
+		"ProxyJump    ",
+		"IdentityFile ",
 	}
 	var sb strings.Builder
 	sb.WriteString(formTitleStyle.Render(" 호스트 편집 ") + "\n\n")
 	for i, field := range f.fields {
-		label := formLabelStyle.Render(labels[i])
-		sb.WriteString(label + " " + field.View() + "\n\n")
+		sb.WriteString(formLabelStyle.Render(labels[i]) + " " + field.View() + "\n\n")
 	}
 	if f.err != "" {
-		sb.WriteString(errorStyle.Render("  ✗ " + f.err) + "\n\n")
+		sb.WriteString(errorStyle.Render("  ✗ "+f.err) + "\n\n")
 	}
 	sb.WriteString(formHelpStyle.Render("  tab/↑↓:이동   enter:다음/확인   esc:취소"))
 	return formBoxStyle.Width(width - 6).Render(sb.String())
@@ -250,6 +267,7 @@ func (f *HostForm) View(width int) string {
 // Confirm Dialog
 // ─────────────────────────────────────────────────────────────────────────────
 
+// ConfirmDialog is a yes/no prompt overlay.
 type ConfirmDialog struct {
 	message string
 	focused int // 0=yes, 1=no
@@ -324,7 +342,7 @@ var (
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-// splitArgs splits a shell-like argument string respecting quoted strings
+// splitArgs splits a shell-like argument string respecting quoted strings.
 func splitArgs(s string) []string {
 	var args []string
 	var cur strings.Builder

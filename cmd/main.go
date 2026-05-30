@@ -1,3 +1,5 @@
+// @author Seok Kyun. Choi.
+// @since 2026-05-30
 package main
 
 import (

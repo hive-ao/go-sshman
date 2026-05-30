@@ -1,0 +1,204 @@
+# sshman 설계 문서
+
+## 개요
+
+단일 프로세스 TUI 앱. 데몬이나 별도 서버 없이, SSH ControlMaster 소켓을 이용해 포트 포워딩 터널을 백그라운드에 유지한다.
+
+- **프레임워크**: bubbletea (Elm 스타일 MVU 아키텍처)
+- **플랫폼**: macOS, Windows
+- **Go 버전**: 1.25+
+
+---
+
+## 컴포넌트 구조
+
+```
+cmd/
+  main.go              진입점 — 설정 로드 후 bubbletea 실행
+
+internal/
+  config/
+    store.go           TunnelEntry·HostEntry·Store 정의, JSON 저장소, SSH config 쓰기, CRUD
+    parser.go          ParseSSHConfig — SSH config 파일 파서 (공개 API, 현재 미사용)
+    store_test.go      config 패키지 단위 테스트
+  tunnel/
+    tunnel.go          Process·Manager — ControlMaster 기반 터널 수명 주기
+  ui/
+    model.go           bubbletea Model — Update/View 루프, 키 바인딩, 렌더링
+    form.go            TunnelForm·HostForm·ConfirmDialog 오버레이
+```
+
+---
+
+## 데이터 흐름
+
+```
+main.go
+  └─ config.LoadStore()
+       ├─ 최초 실행: ~/.ssh/config 파싱 → Hosts 임포트, 기본 Tunnels 생성 → config.json 저장
+       └─ 이후 실행: ~/.config/sshman/config.json 읽기
+            └─ Environments 필드 없으면 기본값 ["dev","stage","prod"] 으로 초기화
+  └─ ui.NewModel(store)
+       ├─ tunnel.NewManager() 생성
+       └─ store.Tunnels / store.Hosts → list.Item 변환
+  └─ tea.NewProgram() → bubbletea 이벤트 루프 시작
+       └─ Init() → tickCmd (1초 tick, 터널 상태 갱신용)
+```
+
+---
+
+## 데이터 구조
+
+### Store (`~/.config/sshman/config.json`)
+
+```json
+{
+  "environments": ["dev", "stage", "prod"],
+  "tunnels": [
+    { "env": "dev", "name": "vault", "command": "ssh", "args": [...] }
+  ],
+  "hosts": [
+    { "env": "dev", "name": "bastion", "hostname": "1.2.3.4", "user": "admin", "port": "22" }
+  ]
+}
+```
+
+- `environments`: 사용 가능한 환경 목록. 신규 env 사용 시 자동 추가 (`addEnvIfNew`).
+- `env` 필드는 선택적(`omitempty`). 없으면 빈 문자열로 취급.
+
+### 이름 중복 제한
+
+`(env, name)` 쌍이 유일해야 한다. 같은 이름이라도 다른 env면 허용.
+
+| env | name | 결과 |
+|-----|------|------|
+| dev | vault | ✓ |
+| prod | vault | ✓ (다른 env) |
+| dev | vault | ✗ (중복) |
+
+---
+
+## 터널 수명 주기
+
+### 터널 유형 구분
+
+`Args`에 `-N` 플래그 유무로 구분한다.
+
+| 유형 | `-N` | 동작 |
+|------|------|------|
+| Interactive (bastion) | 없음 | `tea.ExecProcess`로 TUI 중단 → SSH 터미널 직접 연결 |
+| Port-forward | 있음 | ControlMaster 전략 (아래 참고) |
+
+### ControlMaster 전략 (포트 포워딩)
+
+SSH 패스워드·키 passphrase 입력이 필요하므로 최초 연결은 포그라운드에서 진행하고, 인증 후 마스터 소켓을 백그라운드에 유지한다.
+
+```
+1. tea.ExecProcess 로 TUI 일시 중단
+2. SSH 실행: -M -S <socket> -o ControlPersist=yes (포그라운드)
+   → 터미널에서 패스워드 / passphrase 입력 가능
+3. SSH 연결 후 -N 세션은 백그라운드에서 ControlPersist 로 유지
+4. ExecProcess 반환 시:
+   ├─ socketAlive() == true  → Process.MarkRunning()
+   └─ socketAlive() == false → Process.MarkStopped(err)
+```
+
+소켓 경로: `~/.ssh/sshman-sockets/<터널이름>.sock`
+
+상태 확인은 소켓 파일에 Unix domain socket dial(300ms timeout)로 판단한다. Windows에서는 `ModeSocket` 비트 검사를 생략한다.
+
+### 포트 충돌 자동 해결
+
+`tunnel.PatchPortConflicts(args)` — 시작 직전에 `-L localPort:...` 형태의 포트가 이미 사용 중이면 `net.Listen("tcp", "127.0.0.1:0")`으로 빈 포트를 찾아 대체한다. 원본 `config.TunnelEntry.Args`는 수정하지 않는다 (세션 한정).
+
+---
+
+## 설정 파일 관리
+
+### SSH config (`~/.ssh/config`) 관리 전략
+
+호스트 추가·수정·삭제 시 `Store.WriteSSHConfig()`가 자동 실행된다. `ctrl+e`로 명시적 내보내기도 가능하다. sshman 관리 영역만 마커로 구분하여 기존 내용을 보존한다.
+
+**SSH Host alias 규칙**: `<env>-<name>` (env 없으면 `<name>` 그대로)
+
+```
+# --- sshman managed hosts begin ---
+
+Host *
+    ServerAliveInterval 60
+    StrictHostKeyChecking no
+
+Host dev-bastion          ← env:"dev", name:"bastion"
+    HostName 192.0.2.10
+    ...
+
+Host prod-bastion         ← env:"prod", name:"bastion"
+    HostName 192.0.2.30
+    ...
+
+# --- sshman managed hosts end ---
+```
+
+마커 밖의 내용은 그대로 유지된다. **터널은 SSH config에 기록하지 않는다.**
+
+ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "dev-bastion"`).
+
+---
+
+## UI 레이어
+
+### 키 바인딩
+
+| 키 | 동작 |
+|----|------|
+| `space` | 터널 시작/중지 |
+| `enter` | bastion SSH 접속 / Hosts 탭 SSH 접속 |
+| `o` | 브라우저 열기 (실행 중인 포트 포워딩 터널) |
+| `a` | 추가 |
+| `e` | 수정 |
+| `d` | 삭제 |
+| `c` | 복제 (편집 폼 오픈, 이름에 `_copy` suffix) |
+| `ctrl+e` | SSH config 명시적 내보내기 |
+| `ctrl+k` | 전체 터널 중지 |
+| `tab` | Tunnels ↔ Hosts 탭 전환 |
+| `/` | 필터링 (env + name 대상) |
+| `q` / `ctrl+c` | 종료 |
+
+### 상태 모델 (`ui.Model`)
+
+| 필드 | 역할 |
+|------|------|
+| `store` | 영속 데이터 참조 (단일 포인터) |
+| `tunnelMgr` | 런타임 프로세스 상태 (`map[name]*Process`) |
+| `activeTab` | 현재 탭 (`TabTunnels` / `TabHosts`) |
+| `tunnelList`, `hostList` | bubbles list.Model |
+| `formMode` | 오버레이 상태 (`None` / Add / Edit / ConfirmDelete) |
+| `statusMsg`, `statusExpiry` | 하단 상태 메시지 (4초 자동 소멸) |
+
+### 오버레이 우선순위
+
+`formMode != FormModeNone` 이면 키 입력을 오버레이가 독점하고 리스트에 전달하지 않는다.
+
+### 렌더링 주기
+
+`tickCmd`가 1초마다 `tickMsg`를 발행 → `refreshTunnelList()`로 소켓 상태를 재확인하여 아이콘 갱신.
+
+### 리스트 표시 형식
+
+```
+● [dev] vault       ← 실행 중 (녹색 ●, env 배지, 이름)
+○ [prod] eureka     ← 중지 (회색 ○)
+✗ [stage] bastion   ← 에러 (빨강 ✗)
+```
+
+필터링(`/`)은 `env + " " + name` 을 대상으로 한다.
+
+---
+
+## 제약 및 설계 결정
+
+- **데몬 없음**: SSH ControlMaster에 의존하므로 sshman 종료 후에도 소켓이 남아 있으면 터널은 유지된다. 단, 상태 추적 불가 (재시작 시 Running으로 복원되지 않음).
+- **config/parser.go의 `ParseSSHConfig`**: 공개 API로 노출되어 있으나 내부에서는 `store.go`의 `loadSSHConfigHosts`(비공개)를 사용한다. 외부 소비자용 공개 API이거나 미정리 코드.
+- **Windows ControlMaster**: OpenSSH for Windows는 Unix domain socket을 지원하므로 동일 전략이 작동한다. `socketAlive()`에서 `ModeSocket` 검사만 예외 처리.
+- **기본 터널 목록**: `DefaultTunnelEntries()`에 env 필드가 포함된 DEV/STG/PROD 항목이 하드코딩되어 있다. 최초 실행 시에만 사용되며 이후 config.json이 우선한다.
+- **SSH alias와 ProxyJump 일관성**: alias가 `<env>-<name>` 형식이므로 ProxyJump도 동일 형식으로 저장해야 SSH config가 올바르게 생성된다. UI 폼의 placeholder에 `dev-bastion` 예시를 표시한다.

@@ -1,3 +1,5 @@
+// @author Seok Kyun. Choi.
+// @since 2026-05-30
 package tunnel
 
 import (
@@ -40,6 +42,7 @@ func (s Status) String() string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Entry struct {
+	Env     string
 	Name    string
 	Command string
 	Args    []string

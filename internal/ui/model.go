@@ -1,3 +1,5 @@
+// @author Seok Kyun. Choi.
+// @since 2026-05-30
 package ui
 
 import (
@@ -57,16 +59,21 @@ var (
 			Foreground(colorAccent).
 			Background(lipgloss.Color("#1f2335"))
 
-	runningBadge = lipgloss.NewStyle().Bold(true).Foreground(colorGreen)
-	stoppedBadge = lipgloss.NewStyle().Foreground(colorMuted)
-	errorBadge   = lipgloss.NewStyle().Bold(true).Foreground(colorRed)
+	runningBadge  = lipgloss.NewStyle().Bold(true).Foreground(colorGreen)
+	stoppedBadge  = lipgloss.NewStyle().Foreground(colorMuted)
+	errorBadge    = lipgloss.NewStyle().Bold(true).Foreground(colorRed)
 	startingBadge = lipgloss.NewStyle().Bold(true).Foreground(colorYellow)
+	envBadge      = lipgloss.NewStyle().Foreground(colorMuted)
+
+	_ = colorBorder
+	_ = startingBadge
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tabs
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Tab represents the active top-level tab.
 type Tab int
 
 const (
@@ -93,7 +100,11 @@ func (t tunnelItem) Title() string {
 	default:
 		badge = stoppedBadge.Render("○ ")
 	}
-	return badge + t.entry.Name
+	tag := ""
+	if t.entry.Env != "" {
+		tag = envBadge.Render("["+t.entry.Env+"]") + " "
+	}
+	return badge + tag + t.entry.Name
 }
 
 func (t tunnelItem) Description() string {
@@ -116,7 +127,7 @@ func (t tunnelItem) Description() string {
 	return lipgloss.NewStyle().Foreground(colorMuted).Render(full) + uptime + hint
 }
 
-func (t tunnelItem) FilterValue() string { return t.entry.Name }
+func (t tunnelItem) FilterValue() string { return t.entry.Env + " " + t.entry.Name }
 
 type hostItem struct {
 	host  config.HostEntry
@@ -124,7 +135,11 @@ type hostItem struct {
 }
 
 func (h hostItem) Title() string {
-	return lipgloss.NewStyle().Foreground(colorAccent).Render("⬡ ") + h.host.Name
+	tag := ""
+	if h.host.Env != "" {
+		tag = envBadge.Render("["+h.host.Env+"]") + " "
+	}
+	return lipgloss.NewStyle().Foreground(colorAccent).Render("⬡ ") + tag + h.host.Name
 }
 
 func (h hostItem) Description() string {
@@ -143,7 +158,7 @@ func (h hostItem) Description() string {
 	return lipgloss.NewStyle().Foreground(colorMuted).Render(strings.Join(parts, "  "))
 }
 
-func (h hostItem) FilterValue() string { return h.host.Name }
+func (h hostItem) FilterValue() string { return h.host.Env + " " + h.host.Name }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Messages
@@ -157,25 +172,29 @@ type appStatusMsg string
 // ─────────────────────────────────────────────────────────────────────────────
 
 type keyMap struct {
-	SwitchTab   key.Binding
-	Enter       key.Binding
-	Toggle      key.Binding
-	OpenBrowser key.Binding
-	Add         key.Binding
-	Edit        key.Binding
-	Delete      key.Binding
-	StopAll     key.Binding
-	Quit        key.Binding
+	SwitchTab      key.Binding
+	Enter          key.Binding
+	Toggle         key.Binding
+	OpenBrowser    key.Binding
+	Add            key.Binding
+	Edit           key.Binding
+	Delete         key.Binding
+	Clone          key.Binding
+	ExportSSH      key.Binding
+	StopAll        key.Binding
+	Quit           key.Binding
 }
 
 var keys = keyMap{
-	SwitchTab:   key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "탭전환")),
-	Enter:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "접속/토글")),
-	Toggle:      key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "시작/중지")),
-	OpenBrowser: key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "브라우저 열기")),
-	Add:         key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "추가")),
-	Edit:        key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "수정")),
-	Delete:      key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "삭제")),
+	SwitchTab:   key.NewBinding(key.WithKeys("tab"),    key.WithHelp("tab",    "탭전환")),
+	Enter:       key.NewBinding(key.WithKeys("enter"),  key.WithHelp("enter",  "접속/토글")),
+	Toggle:      key.NewBinding(key.WithKeys(" "),      key.WithHelp("space",  "시작/중지")),
+	OpenBrowser: key.NewBinding(key.WithKeys("o"),      key.WithHelp("o",      "브라우저 열기")),
+	Add:         key.NewBinding(key.WithKeys("a"),      key.WithHelp("a",      "추가")),
+	Edit:        key.NewBinding(key.WithKeys("e"),      key.WithHelp("e",      "수정")),
+	Delete:      key.NewBinding(key.WithKeys("d"),      key.WithHelp("d",      "삭제")),
+	Clone:       key.NewBinding(key.WithKeys("c"),      key.WithHelp("c",      "복제")),
+	ExportSSH:   key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "SSH config 내보내기")),
 	StopAll:     key.NewBinding(key.WithKeys("ctrl+k"), key.WithHelp("ctrl+k", "전체중지")),
 	Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "종료")),
 }
@@ -184,6 +203,7 @@ var keys = keyMap{
 // Model
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Model is the root bubbletea model.
 type Model struct {
 	store         *config.Store
 	tunnelMgr     *tunnel.Manager
@@ -192,32 +212,28 @@ type Model struct {
 	hostList      list.Model
 	width, height int
 
-	// Status bar
 	statusMsg    string
 	statusExpiry time.Time
 
-	// Form / dialog overlay
-	formMode     FormMode
-	tunnelForm   TunnelForm
-	hostForm     HostForm
-	confirmDlg   ConfirmDialog
-	pendingIdx   int // index being edited or deleted
+	formMode   FormMode
+	tunnelForm TunnelForm
+	hostForm   HostForm
+	confirmDlg ConfirmDialog
+	pendingIdx int
 }
 
+// NewModel constructs the root model from a loaded Store.
 func NewModel(store *config.Store) Model {
 	mgr := tunnel.NewManager()
 	tItems := makeTunnelItems(store.Tunnels, mgr)
 	hItems := makeHostItems(store.Hosts)
 
-	tList := newStyledList(tItems, 2)
-	hList := newStyledList(hItems, 2)
-
 	return Model{
 		store:      store,
 		tunnelMgr:  mgr,
 		activeTab:  TabTunnels,
-		tunnelList: tList,
-		hostList:   hList,
+		tunnelList: newStyledList(tItems, 2),
+		hostList:   newStyledList(hItems, 2),
 	}
 }
 
@@ -241,9 +257,8 @@ func newStyledList(items []list.Item, itemHeight int) list.Model {
 func makeTunnelItems(entries []config.TunnelEntry, mgr *tunnel.Manager) []list.Item {
 	items := make([]list.Item, len(entries))
 	for i, e := range entries {
-		te := tunnel.Entry{Name: e.Name, Command: e.Command, Args: e.Args}
-		p := mgr.GetOrCreate(te)
-		items[i] = tunnelItem{entry: te, process: p}
+		te := tunnel.Entry{Env: e.Env, Name: e.Name, Command: e.Command, Args: e.Args}
+		items[i] = tunnelItem{entry: te, process: mgr.GetOrCreate(te)}
 	}
 	return items
 }
@@ -273,7 +288,6 @@ func tickCmd() tea.Cmd {
 // ─────────────────────────────────────────────────────────────────────────────
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// ── overlay form / dialog input ─────────────────────────────────────────
 	if m.formMode != FormModeNone {
 		if km, ok := msg.(tea.KeyMsg); ok {
 			return m.updateOverlay(km)
@@ -296,7 +310,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusExpiry = time.Now().Add(4 * time.Second)
 
 	case tea.KeyMsg:
-		// pass-through when filtering
 		if m.activeTab == TabTunnels && m.tunnelList.FilterState() == list.Filtering {
 			var c tea.Cmd
 			m.tunnelList, c = m.tunnelList.Update(msg)
@@ -309,12 +322,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch {
-		// ── quit ────────────────────────────────────────────────────────────
 		case key.Matches(msg, keys.Quit):
 			m.tunnelMgr.StopAll()
 			return m, tea.Quit
 
-		// ── tab switch ──────────────────────────────────────────────────────
 		case key.Matches(msg, keys.SwitchTab):
 			if m.activeTab == TabTunnels {
 				m.activeTab = TabHosts
@@ -322,59 +333,88 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.activeTab = TabTunnels
 			}
 
-		// ── stop all ────────────────────────────────────────────────────────
 		case key.Matches(msg, keys.StopAll):
 			m.tunnelMgr.StopAll()
 			m.refreshTunnelList()
 			return m, setStatus("전체 터널 중지됨")
 
-		// ── add ─────────────────────────────────────────────────────────────
+		// ── SSH config 명시적 내보내기 ────────────────────────────────────────
+		case key.Matches(msg, keys.ExportSSH):
+			if err := m.store.WriteSSHConfig(); err != nil {
+				return m, setStatus("SSH config 내보내기 실패: " + err.Error())
+			}
+			return m, setStatus("SSH config 내보내기 완료")
+
 		case key.Matches(msg, keys.Add):
 			if m.activeTab == TabTunnels {
 				m.formMode = FormModeTunnelAdd
-				m.tunnelForm = newTunnelForm(nil, -1)
+				m.tunnelForm = newTunnelForm(nil, -1, m.store.Environments)
 			} else {
 				m.formMode = FormModeHostAdd
-				m.hostForm = newHostForm(nil, -1)
+				m.hostForm = newHostForm(nil, -1, m.store.Environments)
 			}
 
-		// ── edit ────────────────────────────────────────────────────────────
 		case key.Matches(msg, keys.Edit):
 			if m.activeTab == TabTunnels {
 				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
 					idx := m.tunnelList.Index()
-					e := config.TunnelEntry{
-						Name: item.entry.Name, Command: item.entry.Command, Args: item.entry.Args,
-					}
+					e := config.TunnelEntry{Env: item.entry.Env, Name: item.entry.Name, Command: item.entry.Command, Args: item.entry.Args}
 					m.formMode = FormModeTunnelEdit
-					m.tunnelForm = newTunnelForm(&e, idx)
+					m.tunnelForm = newTunnelForm(&e, idx, m.store.Environments)
 					m.pendingIdx = idx
 				}
 			} else {
 				if item, ok := m.hostList.SelectedItem().(hostItem); ok {
 					m.formMode = FormModeHostEdit
-					m.hostForm = newHostForm(&item.host, item.index)
+					m.hostForm = newHostForm(&item.host, item.index, m.store.Environments)
 					m.pendingIdx = item.index
 				}
 			}
 
-		// ── delete ──────────────────────────────────────────────────────────
 		case key.Matches(msg, keys.Delete):
 			if m.activeTab == TabTunnels {
 				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
 					m.pendingIdx = m.tunnelList.Index()
 					m.formMode = FormModeConfirmDelete
-					m.confirmDlg = newConfirmDialog("터널 삭제: " + item.entry.Name)
+					m.confirmDlg = newConfirmDialog("터널 삭제: " + config.EntryLabel(item.entry.Env, item.entry.Name))
 				}
 			} else {
 				if item, ok := m.hostList.SelectedItem().(hostItem); ok {
 					m.pendingIdx = item.index
 					m.formMode = FormModeConfirmDelete
-					m.confirmDlg = newConfirmDialog("호스트 삭제: " + item.host.Name)
+					m.confirmDlg = newConfirmDialog("호스트 삭제: " + config.EntryLabel(item.host.Env, item.host.Name))
 				}
 			}
 
-		// ── open browser (o) ────────────────────────────────────────────────
+		// ── 복제 ──────────────────────────────────────────────────────────────
+		case key.Matches(msg, keys.Clone):
+			if m.activeTab == TabTunnels {
+				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
+					e := config.TunnelEntry{
+						Env:     item.entry.Env,
+						Name:    item.entry.Name + "_copy",
+						Command: item.entry.Command,
+						Args:    append([]string{}, item.entry.Args...),
+					}
+					m.formMode = FormModeTunnelAdd
+					m.tunnelForm = newTunnelForm(&e, -1, m.store.Environments)
+				}
+			} else {
+				if item, ok := m.hostList.SelectedItem().(hostItem); ok {
+					h := config.HostEntry{
+						Env:          item.host.Env,
+						Name:         item.host.Name + "_copy",
+						HostName:     item.host.HostName,
+						User:         item.host.User,
+						Port:         item.host.Port,
+						ProxyJump:    item.host.ProxyJump,
+						IdentityFile: item.host.IdentityFile,
+					}
+					m.formMode = FormModeHostAdd
+					m.hostForm = newHostForm(&h, -1, m.store.Environments)
+				}
+			}
+
 		case key.Matches(msg, keys.OpenBrowser):
 			if m.activeTab == TabTunnels {
 				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
@@ -382,7 +422,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
-		// ── enter / space (tunnel toggle / ssh connect) ─────────────────────
 		case key.Matches(msg, keys.Enter), key.Matches(msg, keys.Toggle):
 			if m.activeTab == TabHosts {
 				if key.Matches(msg, keys.Enter) {
@@ -392,25 +431,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			} else {
 				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
-					name := item.entry.Name
+					name := config.EntryLabel(item.entry.Env, item.entry.Name)
 					if item.entry.IsInteractive() {
-						// bastion — hand terminal over to SSH
 						return m, m.execSSH(item.entry.Command, item.entry.Args)
 					}
-					// -N 포트포워딩 터널
 					if item.process.IsRunning() {
-						// 실행 중이면 중지
 						_ = item.process.Stop()
 						return m, setStatus("중지: " + name)
 					}
-					// 시작: TUI 일시중단 → 포그라운드로 SSH 인증(패스워드 입력 가능) → ControlMaster 소켓 유지
 					return m, m.startTunnel(item.process)
 				}
 			}
 		}
 	}
 
-	// delegate to active list
 	var c tea.Cmd
 	if m.activeTab == TabTunnels {
 		m.tunnelList, c = m.tunnelList.Update(msg)
@@ -446,7 +480,6 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			err = m.store.AddTunnel(val)
 		} else {
 			err = m.store.UpdateTunnel(m.pendingIdx, val)
-			// stop old process if running
 			if p, ok := m.tunnelMgr.Get(val.Name); ok {
 				_ = p.Stop()
 			}
@@ -457,7 +490,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.formMode = FormModeNone
 		m.rebuildTunnelList()
-		return m, setStatus("저장됨: " + val.Name)
+		return m, setStatus("저장됨: " + config.EntryLabel(val.Env, val.Name))
 
 	case FormModeHostAdd, FormModeHostEdit:
 		done, cancelled := m.hostForm.Update(msg)
@@ -485,7 +518,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.formMode = FormModeNone
 		m.rebuildHostList()
-		return m, setStatus("저장됨: " + val.Name)
+		return m, setStatus("저장됨: " + config.EntryLabel(val.Env, val.Name))
 
 	case FormModeConfirmDelete:
 		confirmed, done := m.confirmDlg.Update(msg)
@@ -499,8 +532,10 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.activeTab == TabTunnels {
 			name := ""
 			if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
-				name = item.entry.Name
-				if p, ok := m.tunnelMgr.Get(name); ok { _ = p.Stop() }
+				name = config.EntryLabel(item.entry.Env, item.entry.Name)
+				if p, ok := m.tunnelMgr.Get(item.entry.Name); ok {
+					_ = p.Stop()
+				}
 			}
 			_ = m.store.DeleteTunnel(m.pendingIdx)
 			m.rebuildTunnelList()
@@ -508,7 +543,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		name := ""
 		if item, ok := m.hostList.SelectedItem().(hostItem); ok {
-			name = item.host.Name
+			name = config.EntryLabel(item.host.Env, item.host.Name)
 		}
 		_ = m.store.DeleteHost(m.pendingIdx)
 		m.rebuildHostList()
@@ -518,10 +553,9 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SSH execution — tea.ExecProcess suspends TUI, gives full terminal to SSH
+// SSH execution
 // ─────────────────────────────────────────────────────────────────────────────
 
-// openBrowser opens the tunnel's forwarded URL in the system default browser.
 func (m Model) openBrowser(item tunnelItem) tea.Cmd {
 	port := tunnel.ExtractLocalPort(item.entry.Args)
 	if port == "" {
@@ -544,7 +578,6 @@ func (m Model) openBrowser(item tunnelItem) tea.Cmd {
 	return setStatus("브라우저 열기: " + url)
 }
 
-// execSSH hands the terminal fully to SSH (interactive session or bastion).
 func (m Model) execSSH(command string, args []string) tea.Cmd {
 	cmd := exec.Command(command, args...)
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
@@ -552,28 +585,15 @@ func (m Model) execSSH(command string, args []string) tea.Cmd {
 	})
 }
 
-// startTunnel starts a -N port-forward tunnel via ControlMaster.
-//
-// Flow:
-//  1. TUI suspends via tea.ExecProcess
-//  2. SSH runs in foreground with -M -S <socket> -o ControlPersist=yes
-//     → password / key-passphrase prompts appear normally in the terminal
-//  3. SSH connects, writes the socket, then the -N session stays alive
-//     in the background (ControlPersist keeps the master running)
-//  4. When ExecProcess returns (SSH exits or detaches), we check the socket;
-//     if it exists the tunnel is marked Running, otherwise Error.
 func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
-	// Patch conflicted local ports with free random ports before starting
 	patchedArgs, remapped := tunnel.PatchPortConflicts(p.Entry.Args)
 	originalArgs := p.Entry.Args
 	p.Entry.Args = patchedArgs
-	cmd_name, args := p.BuildForegroundArgs()
-	p.Entry.Args = originalArgs // restore immediately after building args
+	cmdName, args := p.BuildForegroundArgs()
+	p.Entry.Args = originalArgs
 
-	cmd := exec.Command(cmd_name, args...)
+	cmd := exec.Command(cmdName, args...)
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		// After the foreground SSH exits, check if ControlMaster socket is alive.
-		// With ControlPersist=yes the master keeps running in background.
 		if tunnel.SocketAlive(p.SocketPath()) {
 			p.MarkRunning()
 			msg := "터널 시작됨: " + p.Entry.Name
@@ -616,18 +636,15 @@ func (m *Model) resizeLists() {
 }
 
 func (m *Model) refreshTunnelList() {
-	items := makeTunnelItems(m.store.Tunnels, m.tunnelMgr)
-	m.tunnelList.SetItems(items)
+	m.tunnelList.SetItems(makeTunnelItems(m.store.Tunnels, m.tunnelMgr))
 }
 
 func (m *Model) rebuildTunnelList() {
-	items := makeTunnelItems(m.store.Tunnels, m.tunnelMgr)
-	m.tunnelList.SetItems(items)
+	m.tunnelList.SetItems(makeTunnelItems(m.store.Tunnels, m.tunnelMgr))
 }
 
 func (m *Model) rebuildHostList() {
-	items := makeHostItems(m.store.Hosts)
-	m.hostList.SetItems(items)
+	m.hostList.SetItems(makeHostItems(m.store.Hosts))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -639,18 +656,16 @@ func (m Model) View() string {
 		return "Loading..."
 	}
 
-	// ── overlay ──────────────────────────────────────────────────────────────
 	if m.formMode != FormModeNone {
 		return m.overlayView()
 	}
 
 	var sb strings.Builder
 
-	// title
 	sb.WriteString(titleStyle.Render("  SSH Manager") + "\n")
 
-	// tabs
-	tTab, hTab := tabInactiveStyle.Render("  Tunnels"), tabInactiveStyle.Render("  Hosts")
+	tTab := tabInactiveStyle.Render("  Tunnels")
+	hTab := tabInactiveStyle.Render("  Hosts")
 	if m.activeTab == TabTunnels {
 		tTab = tabActiveStyle.Render("  Tunnels")
 	} else {
@@ -658,7 +673,6 @@ func (m Model) View() string {
 	}
 	sb.WriteString(lipgloss.JoinHorizontal(lipgloss.Bottom, tTab, hTab) + "\n\n")
 
-	// content
 	if m.activeTab == TabTunnels {
 		running := 0
 		for _, e := range m.store.Tunnels {
@@ -669,23 +683,22 @@ func (m Model) View() string {
 		total := len(m.store.Tunnels)
 		sb.WriteString(fmt.Sprintf("  %s running  %s\n",
 			runningBadge.Render(fmt.Sprintf("%d/%d", running, total)),
-			helpStyle.Render("space/enter=접속·토글  a=추가  e=수정  d=삭제  /=필터"),
+			helpStyle.Render("space/enter=접속·토글  a=추가  e=수정  d=삭제  c=복제  /=필터"),
 		))
 		sb.WriteString(m.tunnelList.View())
 	} else {
 		sb.WriteString(fmt.Sprintf("  %s hosts  %s\n",
 			lipgloss.NewStyle().Foreground(colorAccent).Render(fmt.Sprintf("%d", len(m.store.Hosts))),
-			helpStyle.Render("enter=접속  a=추가  e=수정  d=삭제  /=필터"),
+			helpStyle.Render("enter=접속  a=추가  e=수정  d=삭제  c=복제  /=필터"),
 		))
 		sb.WriteString(m.hostList.View())
 	}
 
-	// footer
 	status := ""
 	if m.statusMsg != "" && time.Now().Before(m.statusExpiry) {
 		status = lipgloss.NewStyle().Foreground(colorYellow).Render("  " + m.statusMsg)
 	}
-	footer := helpStyle.Render("  tab:탭전환  q:종료  ctrl+k:전체중지  o:브라우저열기") + status
+	footer := helpStyle.Render("  tab:탭전환  q:종료  ctrl+k:전체중지  o:브라우저열기  ctrl+e:SSH내보내기") + status
 	sb.WriteString("\n" + footer)
 
 	return lipgloss.NewStyle().Background(colorBg).Width(m.width).Render(sb.String())
@@ -702,7 +715,6 @@ func (m Model) overlayView() string {
 		content = m.confirmDlg.View(m.width)
 	}
 
-	// center vertically
 	lines := strings.Count(content, "\n") + 1
 	padTop := (m.height - lines) / 2
 	if padTop < 0 {
