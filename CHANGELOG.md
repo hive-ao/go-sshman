@@ -4,6 +4,7 @@
 
 README에 SFTP 사용 시 호스트 키 충돌 원인·해결 가이드 추가.
 Hosts 탭 SSH 접속 시 env prefix 누락으로 잘못된 베스천 경유 버그 수정.
+interactive SSH 접속(배스천·Hosts 탭)에 ConnectTimeout=15 기본 적용. 개별 설정 시 우선.
 
 ## 2026-05-30
 

@@ -593,10 +593,21 @@ func (m Model) openBrowser(item tunnelItem) tea.Cmd {
 }
 
 func (m Model) execSSH(command string, args []string) tea.Cmd {
-	cmd := exec.Command(command, args...)
+	cmd := exec.Command(command, withDefaultSSHOption(args, "ConnectTimeout=15")...)
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return appStatusMsg("접속 종료")
 	})
+}
+
+// withDefaultSSHOption prepends "-o <option>" unless the key is already present in args.
+func withDefaultSSHOption(args []string, option string) []string {
+	key := strings.ToLower(strings.SplitN(option, "=", 2)[0])
+	for _, a := range args {
+		if strings.Contains(strings.ToLower(a), key) {
+			return args
+		}
+	}
+	return append([]string{"-o", option}, args...)
 }
 
 func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
