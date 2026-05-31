@@ -127,6 +127,33 @@ DEV_config (-L 8888:...)   실행 중  →  o 키  →  http://localhost:8888
 
 터널이 중지 상태이면 먼저 `space` 로 시작한 뒤 `o` 를 누르세요.
 
+## SFTP 사용 시 설정
+
+터널을 통해 `localhost`로 SFTP 접속 시 아래와 같은 오류가 발생할 수 있습니다.
+
+```
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+```
+
+**원인:** 터널의 대상 서버가 바뀌면 `localhost`로 보이는 호스트 키가 달라집니다.  
+터널 SSH 명령의 `StrictHostKeyChecking=no`는 터널 자체(bastion 연결)에만 적용되며,  
+SFTP로 `localhost`에 접속하는 세션에는 적용되지 않습니다.
+
+**해결:** `~/.ssh/config` 상단에 아래 블록을 추가합니다.
+
+```
+Host localhost 127.0.0.1
+    StrictHostKeyChecking no
+    UserKnownHostsFile /dev/null
+```
+
+`UserKnownHostsFile=/dev/null`로 localhost 접속 시 호스트 키를 저장하지 않으므로,  
+터널 대상이 바뀌어도 키 충돌이 발생하지 않습니다.
+
+---
+
 ## 설정 파일
 
 | 경로 | 설명 |
