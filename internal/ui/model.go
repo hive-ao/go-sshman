@@ -434,7 +434,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.activeTab == TabHosts {
 				if key.Matches(msg, keys.Enter) {
 					if item, ok := m.hostList.SelectedItem().(hostItem); ok {
-						return m, m.execSSH("ssh", []string{item.host.Name})
+						return m, m.execSSH("ssh", []string{config.SSHAlias(item.host.Env, item.host.Name)})
 					}
 				}
 			} else {

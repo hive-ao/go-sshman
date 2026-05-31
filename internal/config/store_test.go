@@ -241,6 +241,26 @@ func TestWriteSSHConfig_PreservesExternalContent(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SSHAlias
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestSSHAlias(t *testing.T) {
+	cases := []struct {
+		env, name string
+		want      string
+	}{
+		{"stage", "config", "stage-config"},
+		{"dev", "bastion", "dev-bastion"},
+		{"", "bastion", "bastion"},
+	}
+	for _, c := range cases {
+		if got := SSHAlias(c.env, c.name); got != c.want {
+			t.Errorf("SSHAlias(%q, %q) = %q, want %q", c.env, c.name, got, c.want)
+		}
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // helpers
 // ─────────────────────────────────────────────────────────────────────────────
 

@@ -165,7 +165,7 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 | 키 | 동작 |
 |----|------|
 | `space` | 터널 시작/중지 |
-| `enter` | bastion SSH 접속 / Hosts 탭 SSH 접속 |
+| `enter` | bastion SSH 접속 / Hosts 탭 SSH 접속 (`ssh <env>-<name>` alias 사용) |
 | `o` | 브라우저 열기 (실행 중인 포트 포워딩 터널) |
 | `a` | 추가 |
 | `e` | 수정 |

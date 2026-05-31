@@ -177,13 +177,17 @@ func (s *Store) WriteSSHConfig() error {
 	return os.WriteFile(s.sshCfgPath, []byte(out.String()), 0600)
 }
 
-// sshAlias returns the SSH config Host alias for a host entry.
+// SSHAlias returns the SSH config Host alias for the given env and name.
 // Format: "<env>-<name>" when env is set, otherwise "<name>".
-func sshAlias(h HostEntry) string {
-	if h.Env != "" {
-		return h.Env + "-" + h.Name
+func SSHAlias(env, name string) string {
+	if env != "" {
+		return env + "-" + name
 	}
-	return h.Name
+	return name
+}
+
+func sshAlias(h HostEntry) string {
+	return SSHAlias(h.Env, h.Name)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
