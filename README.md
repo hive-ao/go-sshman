@@ -16,21 +16,19 @@ macOS · Windows 지원
 ### macOS (소스 빌드 후 설치)
 
 ```bash
-# 1. 빌드 (dist/ 에 arm64·amd64 바이너리 생성)
 ./build.sh
-
-# 2. 설치 — Apple Silicon (M1/M2/M3/M4)
-cp dist/sshman-darwin-arm64 /usr/local/bin/sshman
-chmod +x /usr/local/bin/sshman
-
-# 2. 설치 — Intel Mac
-cp dist/sshman-darwin-amd64 /usr/local/bin/sshman
-chmod +x /usr/local/bin/sshman
 ```
+
+`dist/`에 arm64·amd64 바이너리를 모두 빌드한 뒤, 현재 아키텍처에 맞는 바이너리를 `~/.local/bin/sshman`으로 자동 설치합니다.
+
+> `~/.local/bin`이 `PATH`에 없다면 셸 설정(`~/.zshrc` 등)에 추가하세요:
+> ```bash
+> export PATH="$HOME/.local/bin:$PATH"
+> ```
 
 > **Gatekeeper 경고 시** (처음 실행할 때 "개발자를 확인할 수 없음" 메시지):
 > ```bash
-> xattr -dr com.apple.quarantine /usr/local/bin/sshman
+> xattr -dr com.apple.quarantine ~/.local/bin/sshman
 > ```
 
 ### Windows (소스 빌드 후 설치)
