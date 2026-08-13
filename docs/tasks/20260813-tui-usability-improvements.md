@@ -51,6 +51,11 @@ TUI 코드 리뷰에서 찾은 6가지 개선사항을 적용한다: 터널 에�
 ### 7. (구현 중 발견) tick 재예약 버그 수정 — 계획에 없던 추가 수정
 - [x] 폼/도움말 오버레이가 열려 있으면 `tickMsg`가 `KeyMsg`가 아니라서 무시되고 `tickCmd()` 재예약도 끊겨, 오버레이를 한 번이라도 열면 이후 터널 상태(uptime 등)가 영구히 멈추는 기존 버그 발견. `Update()` 최상단에서 오버레이 상태와 무관하게 `tickMsg`를 항상 먼저 처리하도록 재구성.
 
+### 8. (실행 테스트 중 발견) 필터 사용 후 `esc`로 앱이 조용히 종료되는 버그 수정 — 계획에 없던 추가 수정
+- [x] `tmux`로 실제 구동 검증 중 재현: `/` 필터를 한 번 쓰고 취소한 뒤 `esc`를 누르면 `mgr.StopAll()`을 거치지 않고 앱이 즉시 종료됨.
+- [x] 원인: `newStyledList()`(`internal/ui/model.go`)가 `l.KeyMap.Quit.SetEnabled(false)`로 리스트 내장 quit 키(`q`/`esc`)를 생성 시점에만 껐는데, bubbles/list는 필터 상태가 바뀔 때마다 `Quit.SetEnabled(!disableQuitKeybindings)`로 재계산한다. 전용 API(`DisableQuitKeybindings()`)를 쓰지 않아 `disableQuitKeybindings` 플래그가 계속 false로 남았고, 필터를 한 번이라도 쓰면 quit이 다시 켜졌다.
+- [x] 수정: `l.KeyMap.Quit.SetEnabled(false)` → `l.DisableQuitKeybindings()`로 교체. tmux로 동일 시나리오(필터→취소→esc 반복) 재검증, `q`로는 여전히 정상 종료됨을 확인.
+
 ---
 
 ## 결정 사항

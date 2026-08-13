@@ -269,7 +269,7 @@ func newStyledList(items []list.Item, itemHeight int) list.Model {
 	l.SetShowStatusBar(false)
 	l.SetFilteringEnabled(true)
 	l.SetShowHelp(false)
-	l.KeyMap.Quit.SetEnabled(false)
+	l.DisableQuitKeybindings()
 	return l
 }
 

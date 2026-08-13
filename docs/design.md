@@ -190,6 +190,10 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 | `showHelp` | 전체 키맵 도움말 오버레이 표시 여부 |
 | `statusMsg`, `statusExpiry` | 하단 상태 메시지 (4초 자동 소멸) |
 
+### 리스트 quit 키 비활성화
+
+`newStyledList()`는 리스트 내장 quit 키(`q`/`esc`)를 반드시 `l.DisableQuitKeybindings()`로 꺼야 한다. `l.KeyMap.Quit.SetEnabled(false)`를 생성 시점에 직접 호출하는 방식은 안 된다 — bubbles/list는 필터 상태가 바뀔 때마다 내부적으로 `Quit.SetEnabled(!disableQuitKeybindings)`를 재계산하는데, 이 `disableQuitKeybindings`(private 필드)는 `DisableQuitKeybindings()`를 거쳐야만 true로 유지된다. `SetEnabled(false)`만 호출하면 필터를 한 번이라도 쓰고 취소하는 순간 quit이 다시 켜져서, 앱 키맵에 안 걸린 `esc`가 리스트로 그대로 전달돼 `mgr.StopAll()`을 거치지 않고 앱이 즉시 종료된다.
+
 ### 오버레이 우선순위
 
 `formMode != FormModeNone`이면 키 입력을 폼/확인 오버레이가 독점한다. `formMode == FormModeNone`이고 `showHelp`가 true이면 도움말 오버레이가 독점한다. 도움말은 `FormMode` state machine에 넣지 않고 별도 bool로 관리한다 — 두 탭 어디서나(폼 미편집 상태라면) `?`로 열 수 있어야 하는데, `FormMode`는 편집 오버레이 전용 상태라 결합하면 탭별 예외 처리가 늘어난다.
