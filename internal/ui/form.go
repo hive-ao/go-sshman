@@ -26,6 +26,7 @@ const (
 	FormModeHostAdd
 	FormModeHostEdit
 	FormModeConfirmDelete
+	FormModeConfirmStopAll
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,6 +50,20 @@ func envPlaceholder(envs []string) string {
 	return "환경 (예: dev)"
 }
 
+// clampFieldWidth caps a desired input width so the form box fits within
+// termWidth (accounts for border, padding, and the field label).
+func clampFieldWidth(desired, termWidth int) int {
+	const margin = 22
+	max := termWidth - margin
+	if max < 20 {
+		max = 20
+	}
+	if desired > max {
+		return max
+	}
+	return desired
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TunnelForm  (Env / Name / Command / Args)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -69,20 +84,22 @@ const (
 )
 
 // newTunnelForm creates a TunnelForm pre-filled with t (nil for add).
-func newTunnelForm(t *config.TunnelEntry, editIdx int, envs []string) TunnelForm {
+// width is the current terminal width, used to keep field widths from
+// overflowing the form box on narrow terminals.
+func newTunnelForm(t *config.TunnelEntry, editIdx int, envs []string, width int) TunnelForm {
 	env, name, cmd, args := "", "", "ssh", ""
 	if t != nil {
-		env  = t.Env
+		env = t.Env
 		name = t.Name
-		cmd  = t.Command
+		cmd = t.Command
 		args = strings.Join(t.Args, " ")
 	}
 
 	fields := []textinput.Model{
-		makeTextInput(envPlaceholder(envs), env, 30),
-		makeTextInput("터널 이름 (예: vault)", name, 40),
-		makeTextInput("커맨드 (예: ssh)", cmd, 40),
-		makeTextInput("인자 (예: -L 8888:10.0.0.1:8888 -p 40022 -N user@host)", args, 80),
+		makeTextInput(envPlaceholder(envs), env, clampFieldWidth(30, width)),
+		makeTextInput("터널 이름 (예: vault)", name, clampFieldWidth(40, width)),
+		makeTextInput("커맨드 (예: ssh)", cmd, clampFieldWidth(40, width)),
+		makeTextInput("인자 (예: -L 8888:10.0.0.1:8888 -p 40022 -N user@host)", args, clampFieldWidth(80, width)),
 	}
 	fields[tfEnv].CharLimit = 30
 	fields[tfName].CharLimit = 60
@@ -123,9 +140,9 @@ func (f *TunnelForm) Update(msg tea.KeyMsg) (done bool, cancelled bool) {
 
 // Value returns the TunnelEntry represented by the form's current input.
 func (f *TunnelForm) Value() config.TunnelEntry {
-	env  := strings.TrimSpace(f.fields[tfEnv].Value())
+	env := strings.TrimSpace(f.fields[tfEnv].Value())
 	name := strings.TrimSpace(f.fields[tfName].Value())
-	cmd  := strings.TrimSpace(f.fields[tfCommand].Value())
+	cmd := strings.TrimSpace(f.fields[tfCommand].Value())
 	if cmd == "" {
 		cmd = "ssh"
 	}
@@ -170,26 +187,28 @@ const (
 )
 
 // newHostForm creates a HostForm pre-filled with h (nil for add).
-func newHostForm(h *config.HostEntry, editIdx int, envs []string) HostForm {
+// width is the current terminal width, used to keep field widths from
+// overflowing the form box on narrow terminals.
+func newHostForm(h *config.HostEntry, editIdx int, envs []string, width int) HostForm {
 	env, name, hostname, user, port, proxy, idfile := "", "", "", "", "40022", "", ""
 	if h != nil {
-		env      = h.Env
-		name     = h.Name
+		env = h.Env
+		name = h.Name
 		hostname = h.HostName
-		user     = h.User
-		port     = h.Port
-		proxy    = h.ProxyJump
-		idfile   = h.IdentityFile
+		user = h.User
+		port = h.Port
+		proxy = h.ProxyJump
+		idfile = h.IdentityFile
 	}
 
 	fields := []textinput.Model{
-		makeTextInput(envPlaceholder(envs), env, 30),
-		makeTextInput("호스트 별칭 (예: bastion)", name, 30),
-		makeTextInput("IP / 도메인 (예: 10.0.0.7)", hostname, 30),
-		makeTextInput("유저명 (예: admin)", user, 20),
-		makeTextInput("포트 (기본 40022)", port, 10),
-		makeTextInput("ProxyJump (예: dev-bastion)", proxy, 30),
-		makeTextInput("IdentityFile (예: ~/.ssh/id_rsa)", idfile, 40),
+		makeTextInput(envPlaceholder(envs), env, clampFieldWidth(30, width)),
+		makeTextInput("호스트 별칭 (예: bastion)", name, clampFieldWidth(30, width)),
+		makeTextInput("IP / 도메인 (예: 10.0.0.7)", hostname, clampFieldWidth(30, width)),
+		makeTextInput("유저명 (예: admin)", user, clampFieldWidth(20, width)),
+		makeTextInput("포트 (기본 40022)", port, clampFieldWidth(10, width)),
+		makeTextInput("ProxyJump (예: dev-bastion)", proxy, clampFieldWidth(30, width)),
+		makeTextInput("IdentityFile (예: ~/.ssh/id_rsa)", idfile, clampFieldWidth(40, width)),
 	}
 	fields[0].Focus()
 
@@ -269,12 +288,13 @@ func (f *HostForm) View(width int) string {
 
 // ConfirmDialog is a yes/no prompt overlay.
 type ConfirmDialog struct {
+	title   string
 	message string
 	focused int // 0=yes, 1=no
 }
 
-func newConfirmDialog(msg string) ConfirmDialog {
-	return ConfirmDialog{message: msg, focused: 1}
+func newConfirmDialog(title, msg string) ConfirmDialog {
+	return ConfirmDialog{title: title, message: msg, focused: 1}
 }
 
 func (d *ConfirmDialog) Update(msg tea.KeyMsg) (confirmed bool, done bool) {
@@ -297,19 +317,19 @@ func (d *ConfirmDialog) Update(msg tea.KeyMsg) (confirmed bool, done bool) {
 
 func (d *ConfirmDialog) View(width int) string {
 	yes := "  예  "
-	no  := "  아니오  "
+	no := "  아니오  "
 	if d.focused == 0 {
 		yes = selectedStyle.Render("[ 예 ]")
-		no  = formHelpStyle.Render("  아니오  ")
+		no = formHelpStyle.Render("  아니오  ")
 	} else {
 		yes = formHelpStyle.Render("  예  ")
-		no  = selectedStyle.Render("[ 아니오 ]")
+		no = selectedStyle.Render("[ 아니오 ]")
 	}
 	body := d.message + "\n\n" + yes + "   " + no
 	return formBoxStyle.
 		Width(width - 6).
 		BorderForeground(colorRed).
-		Render(formTitleStyle.Render(" 삭제 확인 ") + "\n\n" + errorStyle.Render(body))
+		Render(formTitleStyle.Render(" "+d.title+" ") + "\n\n" + errorStyle.Render(body))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -318,24 +338,24 @@ func (d *ConfirmDialog) View(width int) string {
 
 var (
 	formBoxStyle = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorAccent).
-		Padding(1, 2).
-		Margin(1, 2)
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(colorAccent).
+			Padding(1, 2).
+			Margin(1, 2)
 
 	formTitleStyle = lipgloss.NewStyle().
-		Bold(true).
-		Foreground(colorTitle)
+			Bold(true).
+			Foreground(colorTitle)
 
 	formLabelStyle = lipgloss.NewStyle().
-		Foreground(colorAccent).
-		Bold(true)
+			Foreground(colorAccent).
+			Bold(true)
 
 	formHelpStyle = lipgloss.NewStyle().
-		Foreground(colorMuted)
+			Foreground(colorMuted)
 
 	errorStyle = lipgloss.NewStyle().
-		Foreground(colorRed)
+			Foreground(colorRed)
 )
 
 // ─────────────────────────────────────────────────────────────────────────────

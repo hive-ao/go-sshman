@@ -59,14 +59,12 @@ var (
 			Foreground(colorAccent).
 			Background(lipgloss.Color("#1f2335"))
 
-	runningBadge  = lipgloss.NewStyle().Bold(true).Foreground(colorGreen)
-	stoppedBadge  = lipgloss.NewStyle().Foreground(colorMuted)
-	errorBadge    = lipgloss.NewStyle().Bold(true).Foreground(colorRed)
-	startingBadge = lipgloss.NewStyle().Bold(true).Foreground(colorYellow)
-	envBadge      = lipgloss.NewStyle().Foreground(colorMuted)
+	runningBadge = lipgloss.NewStyle().Bold(true).Foreground(colorGreen)
+	stoppedBadge = lipgloss.NewStyle().Foreground(colorMuted)
+	errorBadge   = lipgloss.NewStyle().Bold(true).Foreground(colorRed)
+	envBadge     = lipgloss.NewStyle().Foreground(colorMuted)
 
 	_ = colorBorder
-	_ = startingBadge
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -112,9 +110,11 @@ func (t tunnelItem) Description() string {
 	if len(full) > 72 {
 		full = full[:69] + "..."
 	}
+	status := t.process.GetStatus()
 	uptime := ""
 	remap := ""
-	if t.process.GetStatus() == tunnel.StatusRunning {
+	errText := ""
+	if status == tunnel.StatusRunning {
 		uptime = "  ⏱ " + t.process.Uptime()
 		if ports := t.process.RemappedPorts(); len(ports) > 0 {
 			var parts []string
@@ -123,16 +123,23 @@ func (t tunnelItem) Description() string {
 			}
 			remap = "  " + lipgloss.NewStyle().Foreground(colorYellow).Render("⚠ "+strings.Join(parts, ", "))
 		}
+	} else if status == tunnel.StatusError {
+		if msg := t.process.ErrMsg(); msg != "" {
+			if len(msg) > 40 {
+				msg = msg[:37] + "..."
+			}
+			errText = "  " + errorBadge.Render("✗ "+msg)
+		}
 	}
 	hint := ""
 	if t.entry.IsInteractive() {
 		hint = lipgloss.NewStyle().Foreground(colorYellow).Render("  [enter=접속]")
-	} else if t.process.GetStatus() == tunnel.StatusRunning && tunnel.ExtractLocalPort(t.entry.Args) != "" {
+	} else if status == tunnel.StatusRunning && tunnel.ExtractLocalPort(t.entry.Args) != "" {
 		hint = lipgloss.NewStyle().Foreground(colorGreen).Render("  [space=중지  o=브라우저]")
 	} else {
 		hint = lipgloss.NewStyle().Foreground(colorMuted).Render("  [space=토글]")
 	}
-	return lipgloss.NewStyle().Foreground(colorMuted).Render(full) + uptime + remap + hint
+	return lipgloss.NewStyle().Foreground(colorMuted).Render(full) + uptime + remap + errText + hint
 }
 
 func (t tunnelItem) FilterValue() string { return t.entry.Env + " " + t.entry.Name }
@@ -180,30 +187,32 @@ type appStatusMsg string
 // ─────────────────────────────────────────────────────────────────────────────
 
 type keyMap struct {
-	SwitchTab      key.Binding
-	Enter          key.Binding
-	Toggle         key.Binding
-	OpenBrowser    key.Binding
-	Add            key.Binding
-	Edit           key.Binding
-	Delete         key.Binding
-	Clone          key.Binding
-	ExportSSH      key.Binding
-	StopAll        key.Binding
-	Quit           key.Binding
+	SwitchTab   key.Binding
+	Enter       key.Binding
+	Toggle      key.Binding
+	OpenBrowser key.Binding
+	Add         key.Binding
+	Edit        key.Binding
+	Delete      key.Binding
+	Clone       key.Binding
+	ExportSSH   key.Binding
+	StopAll     key.Binding
+	Help        key.Binding
+	Quit        key.Binding
 }
 
 var keys = keyMap{
-	SwitchTab:   key.NewBinding(key.WithKeys("tab"),    key.WithHelp("tab",    "탭전환")),
-	Enter:       key.NewBinding(key.WithKeys("enter"),  key.WithHelp("enter",  "접속/토글")),
-	Toggle:      key.NewBinding(key.WithKeys(" "),      key.WithHelp("space",  "시작/중지")),
-	OpenBrowser: key.NewBinding(key.WithKeys("o"),      key.WithHelp("o",      "브라우저 열기")),
-	Add:         key.NewBinding(key.WithKeys("a"),      key.WithHelp("a",      "추가")),
-	Edit:        key.NewBinding(key.WithKeys("e"),      key.WithHelp("e",      "수정")),
-	Delete:      key.NewBinding(key.WithKeys("d"),      key.WithHelp("d",      "삭제")),
-	Clone:       key.NewBinding(key.WithKeys("c"),      key.WithHelp("c",      "복제")),
+	SwitchTab:   key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "탭전환")),
+	Enter:       key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "접속/토글")),
+	Toggle:      key.NewBinding(key.WithKeys(" "), key.WithHelp("space", "시작/중지")),
+	OpenBrowser: key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "브라우저 열기")),
+	Add:         key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "추가")),
+	Edit:        key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "수정")),
+	Delete:      key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "삭제")),
+	Clone:       key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "복제")),
 	ExportSSH:   key.NewBinding(key.WithKeys("ctrl+e"), key.WithHelp("ctrl+e", "SSH config 내보내기")),
 	StopAll:     key.NewBinding(key.WithKeys("ctrl+k"), key.WithHelp("ctrl+k", "전체중지")),
+	Help:        key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "도움말")),
 	Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "종료")),
 }
 
@@ -222,6 +231,8 @@ type Model struct {
 
 	statusMsg    string
 	statusExpiry time.Time
+
+	showHelp bool
 
 	formMode   FormMode
 	tunnelForm TunnelForm
@@ -296,9 +307,32 @@ func tickCmd() tea.Cmd {
 // ─────────────────────────────────────────────────────────────────────────────
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// tickMsg는 폼/도움말 오버레이가 떠 있어도 계속 재예약해야 한다. 그렇지 않으면
+	// 오버레이가 한 번이라도 열리는 순간 틱 체인이 끊겨 이후 터널 상태(uptime 등)가
+	// 다시는 갱신되지 않는다.
+	if _, ok := msg.(tickMsg); ok {
+		if m.formMode == FormModeNone && !m.showHelp {
+			m.refreshTunnelList()
+		}
+		return m, tickCmd()
+	}
+
 	if m.formMode != FormModeNone {
 		if km, ok := msg.(tea.KeyMsg); ok {
 			return m.updateOverlay(km)
+		}
+		return m, nil
+	}
+
+	if m.showHelp {
+		switch msg := msg.(type) {
+		case tea.WindowSizeMsg:
+			m.width, m.height = msg.Width, msg.Height
+			m.resizeLists()
+		case tea.KeyMsg:
+			if key.Matches(msg, keys.Help) || msg.Type == tea.KeyEsc {
+				m.showHelp = false
+			}
 		}
 		return m, nil
 	}
@@ -308,10 +342,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.resizeLists()
-
-	case tickMsg:
-		m.refreshTunnelList()
-		return m, tickCmd()
 
 	case appStatusMsg:
 		m.statusMsg = string(msg)
@@ -342,9 +372,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case key.Matches(msg, keys.StopAll):
-			m.tunnelMgr.StopAll()
-			m.refreshTunnelList()
-			return m, setStatus("전체 터널 중지됨")
+			running := 0
+			for _, e := range m.store.Tunnels {
+				if p, ok := m.tunnelMgr.Get(e.Env, e.Name); ok && p.IsRunning() {
+					running++
+				}
+			}
+			if running == 0 {
+				return m, setStatus("중지할 터널이 없습니다")
+			}
+			m.formMode = FormModeConfirmStopAll
+			m.confirmDlg = newConfirmDialog("전체 중지 확인", fmt.Sprintf("전체 터널 중지 (%d개 실행 중)", running))
+
+		case key.Matches(msg, keys.Help):
+			m.showHelp = true
 
 		// ── SSH config 명시적 내보내기 ────────────────────────────────────────
 		case key.Matches(msg, keys.ExportSSH):
@@ -356,10 +397,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keys.Add):
 			if m.activeTab == TabTunnels {
 				m.formMode = FormModeTunnelAdd
-				m.tunnelForm = newTunnelForm(nil, -1, m.store.Environments)
+				m.tunnelForm = newTunnelForm(nil, -1, m.store.Environments, m.width)
 			} else {
 				m.formMode = FormModeHostAdd
-				m.hostForm = newHostForm(nil, -1, m.store.Environments)
+				m.hostForm = newHostForm(nil, -1, m.store.Environments, m.width)
 			}
 
 		case key.Matches(msg, keys.Edit):
@@ -368,13 +409,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					idx := m.tunnelList.Index()
 					e := config.TunnelEntry{Env: item.entry.Env, Name: item.entry.Name, Command: item.entry.Command, Args: item.entry.Args}
 					m.formMode = FormModeTunnelEdit
-					m.tunnelForm = newTunnelForm(&e, idx, m.store.Environments)
+					m.tunnelForm = newTunnelForm(&e, idx, m.store.Environments, m.width)
 					m.pendingIdx = idx
 				}
 			} else {
 				if item, ok := m.hostList.SelectedItem().(hostItem); ok {
 					m.formMode = FormModeHostEdit
-					m.hostForm = newHostForm(&item.host, item.index, m.store.Environments)
+					m.hostForm = newHostForm(&item.host, item.index, m.store.Environments, m.width)
 					m.pendingIdx = item.index
 				}
 			}
@@ -384,13 +425,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
 					m.pendingIdx = m.tunnelList.Index()
 					m.formMode = FormModeConfirmDelete
-					m.confirmDlg = newConfirmDialog("터널 삭제: " + config.EntryLabel(item.entry.Env, item.entry.Name))
+					m.confirmDlg = newConfirmDialog("삭제 확인", "터널 삭제: "+config.EntryLabel(item.entry.Env, item.entry.Name))
 				}
 			} else {
 				if item, ok := m.hostList.SelectedItem().(hostItem); ok {
 					m.pendingIdx = item.index
 					m.formMode = FormModeConfirmDelete
-					m.confirmDlg = newConfirmDialog("호스트 삭제: " + config.EntryLabel(item.host.Env, item.host.Name))
+					m.confirmDlg = newConfirmDialog("삭제 확인", "호스트 삭제: "+config.EntryLabel(item.host.Env, item.host.Name))
 				}
 			}
 
@@ -405,7 +446,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						Args:    append([]string{}, item.entry.Args...),
 					}
 					m.formMode = FormModeTunnelAdd
-					m.tunnelForm = newTunnelForm(&e, -1, m.store.Environments)
+					m.tunnelForm = newTunnelForm(&e, -1, m.store.Environments, m.width)
 				}
 			} else {
 				if item, ok := m.hostList.SelectedItem().(hostItem); ok {
@@ -419,7 +460,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						IdentityFile: item.host.IdentityFile,
 					}
 					m.formMode = FormModeHostAdd
-					m.hostForm = newHostForm(&h, -1, m.store.Environments)
+					m.hostForm = newHostForm(&h, -1, m.store.Environments, m.width)
 				}
 			}
 
@@ -556,6 +597,19 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		_ = m.store.DeleteHost(m.pendingIdx)
 		m.rebuildHostList()
 		return m, setStatus("삭제됨: " + name)
+
+	case FormModeConfirmStopAll:
+		confirmed, done := m.confirmDlg.Update(msg)
+		if !done {
+			return m, nil
+		}
+		m.formMode = FormModeNone
+		if !confirmed {
+			return m, nil
+		}
+		m.tunnelMgr.StopAll()
+		m.refreshTunnelList()
+		return m, setStatus("전체 터널 중지됨")
 	}
 	return m, nil
 }
@@ -686,6 +740,10 @@ func (m Model) View() string {
 		return m.overlayView()
 	}
 
+	if m.showHelp {
+		return m.helpView()
+	}
+
 	var sb strings.Builder
 
 	sb.WriteString(titleStyle.Render("  SSH Manager") + "\n")
@@ -707,15 +765,18 @@ func (m Model) View() string {
 			}
 		}
 		total := len(m.store.Tunnels)
-		sb.WriteString(fmt.Sprintf("  %s running  %s\n",
+		sb.WriteString(fmt.Sprintf("  %s running  %s%s\n",
 			runningBadge.Render(fmt.Sprintf("%d/%d", running, total)),
 			helpStyle.Render("space/enter=접속·토글  a=추가  e=수정  d=삭제  c=복제  /=필터"),
+			filterCountSuffix(m.tunnelList, total),
 		))
 		sb.WriteString(m.tunnelList.View())
 	} else {
-		sb.WriteString(fmt.Sprintf("  %s hosts  %s\n",
-			lipgloss.NewStyle().Foreground(colorAccent).Render(fmt.Sprintf("%d", len(m.store.Hosts))),
+		total := len(m.store.Hosts)
+		sb.WriteString(fmt.Sprintf("  %s hosts  %s%s\n",
+			lipgloss.NewStyle().Foreground(colorAccent).Render(fmt.Sprintf("%d", total)),
 			helpStyle.Render("enter=접속  a=추가  e=수정  d=삭제  c=복제  /=필터"),
+			filterCountSuffix(m.hostList, total),
 		))
 		sb.WriteString(m.hostList.View())
 	}
@@ -724,10 +785,52 @@ func (m Model) View() string {
 	if m.statusMsg != "" && time.Now().Before(m.statusExpiry) {
 		status = lipgloss.NewStyle().Foreground(colorYellow).Render("  " + m.statusMsg)
 	}
-	footer := helpStyle.Render("  tab:탭전환  q:종료  ctrl+k:전체중지  o:브라우저열기  ctrl+e:SSH내보내기") + status
+	footer := helpStyle.Render("  tab:탭전환  q:종료  ctrl+k:전체중지  o:브라우저열기  ctrl+e:SSH내보내기  ?:도움말") + status
 	sb.WriteString("\n" + footer)
 
 	return lipgloss.NewStyle().Background(colorBg).Width(m.width).Render(sb.String())
+}
+
+func (m Model) helpView() string {
+	rows := [][2]string{
+		{"tab", "탭전환 (Tunnels ↔ Hosts)"},
+		{"↑ / ↓", "이동"},
+		{"enter", "접속 (bastion·Hosts) / 토글"},
+		{"space", "터널 시작/중지"},
+		{"o", "브라우저 열기 (실행 중 포트 포워딩)"},
+		{"a", "추가"},
+		{"e", "수정"},
+		{"d", "삭제"},
+		{"c", "복제"},
+		{"/", "필터링"},
+		{"ctrl+e", "SSH config 내보내기"},
+		{"ctrl+k", "전체 터널 중지"},
+		{"q / ctrl+c", "종료"},
+	}
+	var sb strings.Builder
+	sb.WriteString(formTitleStyle.Render(" 키맵 도움말 ") + "\n\n")
+	for _, r := range rows {
+		sb.WriteString(formLabelStyle.Render(fmt.Sprintf("%-11s", r[0])) + " " + r[1] + "\n")
+	}
+	sb.WriteString("\n" + formHelpStyle.Render("  esc / ?  닫기"))
+	content := formBoxStyle.Width(m.width - 6).Render(sb.String())
+
+	lines := strings.Count(content, "\n") + 1
+	padTop := (m.height - lines) / 2
+	if padTop < 0 {
+		padTop = 0
+	}
+	return strings.Repeat("\n", padTop) + content
+}
+
+// filterCountSuffix renders "  필터: n/total" while a list filter is active.
+func filterCountSuffix(l list.Model, total int) string {
+	switch l.FilterState() {
+	case list.Filtering, list.FilterApplied:
+		return "  " + helpStyle.Render(fmt.Sprintf("필터: %d/%d", len(l.VisibleItems()), total))
+	default:
+		return ""
+	}
 }
 
 func (m Model) overlayView() string {
@@ -737,7 +840,7 @@ func (m Model) overlayView() string {
 		content = m.tunnelForm.View(m.width)
 	case FormModeHostAdd, FormModeHostEdit:
 		content = m.hostForm.View(m.width)
-	case FormModeConfirmDelete:
+	case FormModeConfirmDelete, FormModeConfirmStopAll:
 		content = m.confirmDlg.View(m.width)
 	}
 

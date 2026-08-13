@@ -172,7 +172,8 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 | `d` | 삭제 |
 | `c` | 복제 (편집 폼 오픈, 이름에 `_copy` suffix) |
 | `ctrl+e` | SSH config 명시적 내보내기 |
-| `ctrl+k` | 전체 터널 중지 |
+| `ctrl+k` | 전체 터널 중지 (실행 중인 터널이 있으면 확인 다이얼로그) |
+| `?` | 전체 키맵 도움말 토글 |
 | `tab` | Tunnels ↔ Hosts 탭 전환 |
 | `/` | 필터링 (env + name 대상) |
 | `q` / `ctrl+c` | 종료 |
@@ -185,16 +186,33 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 | `tunnelMgr` | 런타임 프로세스 상태 (`map[name]*Process`) |
 | `activeTab` | 현재 탭 (`TabTunnels` / `TabHosts`) |
 | `tunnelList`, `hostList` | bubbles list.Model |
-| `formMode` | 오버레이 상태 (`None` / Add / Edit / ConfirmDelete) |
+| `formMode` | 오버레이 상태 (`None` / Add / Edit / ConfirmDelete / ConfirmStopAll) |
+| `showHelp` | 전체 키맵 도움말 오버레이 표시 여부 |
 | `statusMsg`, `statusExpiry` | 하단 상태 메시지 (4초 자동 소멸) |
 
 ### 오버레이 우선순위
 
-`formMode != FormModeNone` 이면 키 입력을 오버레이가 독점하고 리스트에 전달하지 않는다.
+`formMode != FormModeNone`이면 키 입력을 폼/확인 오버레이가 독점한다. `formMode == FormModeNone`이고 `showHelp`가 true이면 도움말 오버레이가 독점한다. 도움말은 `FormMode` state machine에 넣지 않고 별도 bool로 관리한다 — 두 탭 어디서나(폼 미편집 상태라면) `?`로 열 수 있어야 하는데, `FormMode`는 편집 오버레이 전용 상태라 결합하면 탭별 예외 처리가 늘어난다.
+
+`ctrl+k`(전체중지)는 실행 중인 터널이 1개 이상이면 `FormModeConfirmStopAll`로 확인을 받는다. 0개면 다이얼로그 없이 "중지할 터널이 없습니다" 상태 메시지만 표시한다. 확인 다이얼로그는 삭제 확인과 동일한 `ConfirmDialog` 타입을 재사용하며, `title` 필드로 "삭제 확인"/"전체 중지 확인" 문구를 구분한다.
 
 ### 렌더링 주기
 
 `tickCmd`가 1초마다 `tickMsg`를 발행 → `refreshTunnelList()`로 소켓 상태를 재확인하여 아이콘 갱신.
+
+**`tickMsg`는 오버레이 상태와 무관하게 항상 최우선으로 처리하고 `tickCmd()`를 재예약한다** (`Update()` 최상단). 폼이나 도움말이 열려 있을 때만 `refreshTunnelList()` 호출을 건너뛴다. 오버레이 분기 안에서 `tickMsg`를 그냥 삼키면(다른 메시지처럼 `return m, nil`) 재예약이 끊겨 오버레이를 한 번이라도 연 이후 터널 상태(uptime 등)가 영구적으로 갱신되지 않는다.
+
+### 폼 필드 너비
+
+`TunnelForm`/`HostForm`은 생성 시점의 터미널 폭(`m.width`)을 받아 `clampFieldWidth()`로 각 입력 필드 너비를 좁은 터미널에 맞게 축소한다. 폼이 열린 채로 터미널을 리사이즈해도 필드 너비는 재계산하지 않는다 — 열린 폼을 리사이즈하는 경우가 드물고, 지원하려면 모든 오버레이에 `WindowSizeMsg` 재계산 로직이 필요해 비용 대비 효과가 낮다고 판단했다.
+
+### 터널 에러 사유 표시
+
+`tunnelItem.Description()`은 `StatusError`일 때 `Process.ErrMsg()`를 40자로 truncate해 `✗` 배지 스타일로 붙인다. 상태 메시지(`statusMsg`)는 4초 후 사라지므로, 그 이후에도 실패 사유를 리스트에서 바로 확인할 수 있게 하기 위함이다.
+
+### 필터 매칭 개수
+
+`list.SetShowStatusBar(false)`로 bubbles list 기본 상태바를 껐기 때문에, 필터링 중(`FilterState() == Filtering` 또는 `FilterApplied`)에는 헤더에 "필터: n/전체"를 별도로 붙여 매칭 개수를 보여준다.
 
 ### 리스트 표시 형식
 
