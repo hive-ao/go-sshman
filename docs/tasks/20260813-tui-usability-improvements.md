@@ -56,6 +56,12 @@ TUI 코드 리뷰에서 찾은 6가지 개선사항을 적용한다: 터널 에�
 - [x] 원인: `newStyledList()`(`internal/ui/model.go`)가 `l.KeyMap.Quit.SetEnabled(false)`로 리스트 내장 quit 키(`q`/`esc`)를 생성 시점에만 껐는데, bubbles/list는 필터 상태가 바뀔 때마다 `Quit.SetEnabled(!disableQuitKeybindings)`로 재계산한다. 전용 API(`DisableQuitKeybindings()`)를 쓰지 않아 `disableQuitKeybindings` 플래그가 계속 false로 남았고, 필터를 한 번이라도 쓰면 quit이 다시 켜졌다.
 - [x] 수정: `l.KeyMap.Quit.SetEnabled(false)` → `l.DisableQuitKeybindings()`로 교체. tmux로 동일 시나리오(필터→취소→esc 반복) 재검증, `q`로는 여전히 정상 종료됨을 확인.
 
+### 9. (`보여줘 실행해서` 데모 중 발견) 필터링 중 매칭 개수가 주기적으로 0으로 깜빡이는 버그 수정 — 계획에 없던 추가 수정
+- [x] 데모용 tmux 구동 중 재현: `/` 필터로 "vault" 입력 시 "필터: 2/12"가 나와야 하는데 종종(특히 몇 초 대기 후) "필터: 0/12"로 표시됨. 처음엔 `?` 도움말 키가 `m.showHelp = true` 뒤 `return`이 없어 같은 키가 리스트로 이중 전달되는 문제로 오인했으나(그 자체는 실재하는 별개의 결함이라 함께 고침, 아래 참고), `?`를 전혀 안 누른 순수 필터링만으로도 동일 증상이 재현되어 진짜 원인이 아님을 확인.
+- [x] 진짜 원인: `refreshTunnelList()`가 매초 `tickMsg`에서 `list.SetItems()`를 호출하는데, bubbles/list의 `SetItems()`는 필터링 중(`Filtering`/`FilterApplied`)이면 `filteredItems`를 즉시 `nil`로 비우고 재계산용 `tea.Cmd`를 반환한다. 이 cmd를 스레딩하지 않고 버려서, 매초 필터 결과가 사라졌다가 다음 키 입력이 있을 때만 복구됨.
+- [x] `refreshTunnelList()` 자체가 불필요하다는 것도 확인: `tunnelItem`/`hostItem`은 살아있는 `*tunnel.Process` 포인터를 들고 있어 `Title()`/`Description()`이 렌더링 시점에 상태를 직접 읽는다. 구조 변경(추가/수정/삭제)은 이미 `rebuildTunnelList()`/`rebuildHostList()`가 별도로 처리한다.
+- [x] 수정: tick 핸들러에서 `refreshTunnelList()` 호출 자체를 제거. `?` 이중 전달 방지용 `return m, nil`도 함께 유지(별개 결함이지만 근본 원인은 아니었음). tmux로 3회 병렬 재검증(즉시/3초 후 모두 "필터: 2/12" 일관되게 표시), `?`→esc→필터 원래 재현 시나리오도 재검증 완료.
+
 ---
 
 ## 결정 사항

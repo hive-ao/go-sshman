@@ -198,13 +198,15 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 
 `formMode != FormModeNone`이면 키 입력을 폼/확인 오버레이가 독점한다. `formMode == FormModeNone`이고 `showHelp`가 true이면 도움말 오버레이가 독점한다. 도움말은 `FormMode` state machine에 넣지 않고 별도 bool로 관리한다 — 두 탭 어디서나(폼 미편집 상태라면) `?`로 열 수 있어야 하는데, `FormMode`는 편집 오버레이 전용 상태라 결합하면 탭별 예외 처리가 늘어난다.
 
+일반 키 스위치의 `keys.Help` 케이스는 `m.showHelp = true` 뒤에 `return m, nil`로 반드시 끝내야 한다. 그렇지 않으면 같은 `?` 키가 그 아래 catch-all(`m.tunnelList.Update(msg)`)로도 전달되는데, bubbles/list는 `?`를 자체 `ShowFullHelp`/`CloseFullHelp` 키로 예약해 둬서 리스트 내부 도움말 상태가 불필요하게 같이 토글된다.
+
 `ctrl+k`(전체중지)는 실행 중인 터널이 1개 이상이면 `FormModeConfirmStopAll`로 확인을 받는다. 0개면 다이얼로그 없이 "중지할 터널이 없습니다" 상태 메시지만 표시한다. 확인 다이얼로그는 삭제 확인과 동일한 `ConfirmDialog` 타입을 재사용하며, `title` 필드로 "삭제 확인"/"전체 중지 확인" 문구를 구분한다.
 
 ### 렌더링 주기
 
-`tickCmd`가 1초마다 `tickMsg`를 발행 → `refreshTunnelList()`로 소켓 상태를 재확인하여 아이콘 갱신.
+`tickCmd`가 1초마다 `tickMsg`를 발행한다. `Update()` 최상단에서 오버레이 상태와 무관하게 항상 최우선으로 `tickCmd()`를 재예약한다 — 오버레이 분기 안에서 `tickMsg`를 그냥 삼키면(다른 메시지처럼 `return m, nil`) 재예약이 끊겨 오버레이를 한 번이라도 연 이후 렌더링(uptime 표시 등)이 영구적으로 갱신되지 않는다.
 
-**`tickMsg`는 오버레이 상태와 무관하게 항상 최우선으로 처리하고 `tickCmd()`를 재예약한다** (`Update()` 최상단). 폼이나 도움말이 열려 있을 때만 `refreshTunnelList()` 호출을 건너뛴다. 오버레이 분기 안에서 `tickMsg`를 그냥 삼키면(다른 메시지처럼 `return m, nil`) 재예약이 끊겨 오버레이를 한 번이라도 연 이후 터널 상태(uptime 등)가 영구적으로 갱신되지 않는다.
+**tick에서는 `list.SetItems()`(구 `refreshTunnelList()`)를 호출하지 않는다.** `tunnelItem`/`hostItem`은 `mgr.GetOrCreate()`로 얻은 살아있는 `*tunnel.Process` 포인터를 들고 있어 `Title()`/`Description()`이 렌더링 시점에 소켓 상태·uptime을 직접 읽는다 — 매초 리스트를 다시 채울 필요가 없다. 게다가 bubbles/list의 `SetItems()`는 필터링 중(`Filtering`/`FilterApplied`)이면 `filteredItems`를 즉시 비우고 재계산용 `tea.Cmd`를 반환하는데, 이 cmd를 스레딩하지 않고 버리면 필터 결과가 매초 사라진다. 실제로 이 버그 때문에 필터링 중 매칭 개수가 주기적으로 0으로 깜빡였다 — tick에서 `SetItems()` 호출 자체를 제거해 해결했다. `list.Items()`를 다시 채워야 하는 경우(터널/호스트 추가·수정·삭제)는 `rebuildTunnelList()`/`rebuildHostList()`를 CRUD 완료 시점에 명시적으로만 호출한다.
 
 ### 폼 필드 너비
 

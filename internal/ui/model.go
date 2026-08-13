@@ -308,12 +308,13 @@ func tickCmd() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// tickMsg는 폼/도움말 오버레이가 떠 있어도 계속 재예약해야 한다. 그렇지 않으면
-	// 오버레이가 한 번이라도 열리는 순간 틱 체인이 끊겨 이후 터널 상태(uptime 등)가
-	// 다시는 갱신되지 않는다.
+	// 오버레이가 한 번이라도 열리는 순간 틱 체인이 끊겨 이후 렌더링(uptime 표시 등)이
+	// 다시는 갱신되지 않는다. 리스트 항목은 살아있는 *tunnel.Process 포인터를 들고 있어
+	// Title()/Description()이 렌더링 시점에 상태를 직접 읽으므로, 여기서 SetItems()로
+	// 다시 채울 필요는 없다 — 오히려 필터링 중에 SetItems()를 부르면 bubbles/list가
+	// filteredItems를 비우고 재계산 커맨드를 반환하는데 그 커맨드를 버리게 되어,
+	// 필터 결과가 매초 사라지는 부작용이 생긴다.
 	if _, ok := msg.(tickMsg); ok {
-		if m.formMode == FormModeNone && !m.showHelp {
-			m.refreshTunnelList()
-		}
 		return m, tickCmd()
 	}
 
@@ -386,6 +387,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, keys.Help):
 			m.showHelp = true
+			return m, nil
 
 		// ── SSH config 명시적 내보내기 ────────────────────────────────────────
 		case key.Matches(msg, keys.ExportSSH):
