@@ -39,41 +39,51 @@ SSH 접속/터널 최초 연결 시 사용자가 매번 손으로 입력하는 �
 ## 작업 항목
 
 ### 1. 의존성
-- [ ] `github.com/zalando/go-keyring` 추가 (`go get` + `go mod tidy`)
+- [x] `github.com/zalando/go-keyring` 추가 (`go get` + `go mod tidy`)
 
 ### 2. `internal/keychain`
-- [ ] `Key(kind, env, name string) string` — `"host:dev:bastion"` 형식
-- [ ] `Set/Get/Delete` — `Get`은 `keyring.ErrNotFound`를 `ok=false, err=nil`로 변환
+- [x] `Key(kind, env, name string) string` — `"host:dev:bastion"` 형식
+- [x] `Set/Get/Delete` — `Get`은 `keyring.ErrNotFound`를 `ok=false, err=nil`로 변환
 
 ### 3. `internal/sshpass`
-- [ ] `Available() bool` — `exec.LookPath("sshpass")`
-- [ ] `Wrap(cmdName string, args []string, password string) (string, []string, []string)` —
+- [x] `Available() bool` — `exec.LookPath("sshpass")`
+- [x] `Wrap(cmdName string, args []string, password string) (string, []string, []string)` —
       `sshpass -e <cmd> <args...>` + `SSHPASS=<password>` env (비밀번호를 `-p`로 넘기지 않음 — `ps` 노출 방지)
 
 ### 4. `internal/ui/form.go`
-- [ ] `hfPassword`/`tfPassword` 필드 추가, `EchoMode = textinput.EchoPassword`
-- [ ] Edit 모드는 기존 값을 채우지 않고 `keychain.Get` 존재 여부만으로 placeholder 전환
-- [ ] `PasswordValue() string` 메서드 추가 (Value()와 분리 — HostEntry/TunnelEntry에는 비밀번호 안 넣음)
+- [x] `hfPassword`/`tfPassword` 필드 추가, `EchoMode = textinput.EchoPassword`
+- [x] Edit 모드는 기존 값을 채우지 않고 `keychain.Get` 존재 여부만으로 placeholder 전환
+- [x] `PasswordValue() string` 메서드 추가 (Value()와 분리 — HostEntry/TunnelEntry에는 비밀번호 안 넣음)
 
 ### 5. `internal/ui/model.go`
-- [ ] `execSSH`에 `pwKey` 파라미터 추가, 호출부 2곳(host/interactive tunnel) 수정
-- [ ] `startTunnel`에 동일 로직 적용
-- [ ] sshpass 미설치 시 상태 메시지로 경고 후 기존 방식 폴백 (연결 차단 안 함)
-- [ ] 저장 시 비밀번호 필드 비어있지 않으면 `keychain.Set`, 리네임 시 옛 키→새 키 이전
-- [ ] 삭제 시 `keychain.Delete`
+- [x] `execSSH`에 `pwKey` 파라미터 추가, 호출부 2곳(host/interactive tunnel) 수정
+- [x] `startTunnel`에 동일 로직 적용
+- [x] sshpass 미설치 시 상태 메시지로 경고 후 기존 방식 폴백 (연결 차단 안 함)
+- [x] 저장 시 비밀번호 필드 비어있지 않으면 `keychain.Set`, 리네임 시 옛 키→새 키 이전
+- [x] 삭제 시 `keychain.Delete`
 
 ### 6. `build.sh`
-- [ ] 앱 설치 후 sshpass 확인 단계 추가, macOS(brew)/Linux(apt/dnf/pacman) 분기
-- [ ] 자동 설치 실패해도 빌드는 exit 0 유지, 수동 설치 안내 문구 출력
+- [x] 앱 설치 후 sshpass 확인 단계 추가, macOS(brew)/Linux(apt/dnf/pacman) 분기
+- [x] 자동 설치 실패해도 빌드는 exit 0 유지, 수동 설치 안내 문구 출력
 
 ### 7. 문서
-- [ ] `docs/design.md` 제약 및 설계 결정에 반영
-- [ ] `README.md` 사용법 절 추가
-- [ ] `CHANGELOG.md` + `changelog/20260814.md`
-- [ ] `docs/tasks/README.md` 체크
+- [x] `docs/design.md` 제약 및 설계 결정에 반영
+- [x] `README.md` 사용법 절 추가
+- [x] `CHANGELOG.md` + `changelog/20260814.md`
+- [x] `docs/tasks/README.md` 체크
+
+### 8. (구현 중 발견) sshpass 미설치 경고가 화면에 안 보이던 문제 수정 — 계획에 없던 추가 수정
+- [x] `execSSH`/`startTunnel`이 `tea.Batch(setStatus(warning), execCmd)`로 경고를 별도 메시지로 띄웠으나,
+      `tea.ExecProcess` 완료 후 콜백이 반환하는 "접속 종료"/"터널 시작됨" 메시지가 곧바로 뒤따라와 경고를
+      덮어써 사용자가 볼 수 없었다. tmux로 실제 접속 시도해 재현·확인.
+- [x] 수정: 경고 문자열을 `tea.Batch`로 따로 보내지 않고, 콜백이 반환하는 최종 상태 메시지에 이어붙이는
+      방식으로 변경. tmux 재검증 완료 — "접속 종료 (sshpass 미설치: 자동 입력 생략, 직접 입력하세요)"가
+      상태줄에 정상 표시됨.
 
 ---
 
 ## 진행 상태
 
-계획 수립 및 사용자 승인 완료. 구현 착수.
+구현 완료. `go build`/`go vet`/`gofmt`(변경 파일 기준) 통과, `GOOS=linux`/`GOOS=windows` 크로스 컴파일
+확인. tmux로 실제 TUI 구동해 비밀번호 저장(macOS Keychain 값 확인)·편집 시 평문 미노출·리네임 시 키
+이전·삭제 시 키체인 정리·sshpass 미설치 경고까지 전 시나리오 수동 검증 완료.

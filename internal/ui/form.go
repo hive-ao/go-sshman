@@ -10,7 +10,20 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"sshman/internal/config"
+	"sshman/internal/keychain"
 )
+
+// passwordPlaceholder returns the password field placeholder: a hint that a
+// password is already stored (never pre-filling the actual secret into the
+// form) or the default add-mode hint otherwise.
+func passwordPlaceholder(kind, env, name string, editIdx int) string {
+	if editIdx >= 0 {
+		if _, ok, _ := keychain.Get(keychain.Key(kind, env, name)); ok {
+			return "(저장됨 — 변경하려면 새로 입력)"
+		}
+	}
+	return "비밀번호 (선택, sshpass 자동입력)"
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FormMode
@@ -81,6 +94,7 @@ const (
 	tfName
 	tfCommand
 	tfArgs
+	tfPassword
 )
 
 // newTunnelForm creates a TunnelForm pre-filled with t (nil for add).
@@ -100,11 +114,14 @@ func newTunnelForm(t *config.TunnelEntry, editIdx int, envs []string, width int)
 		makeTextInput("터널 이름 (예: vault)", name, clampFieldWidth(40, width)),
 		makeTextInput("커맨드 (예: ssh)", cmd, clampFieldWidth(40, width)),
 		makeTextInput("인자 (예: -L 8888:10.0.0.1:8888 -p 40022 -N user@host)", args, clampFieldWidth(80, width)),
+		makeTextInput(passwordPlaceholder("tunnel", env, name, editIdx), "", clampFieldWidth(40, width)),
 	}
 	fields[tfEnv].CharLimit = 30
 	fields[tfName].CharLimit = 60
 	fields[tfCommand].CharLimit = 20
 	fields[tfArgs].CharLimit = 300
+	fields[tfPassword].CharLimit = 200
+	fields[tfPassword].EchoMode = textinput.EchoPassword
 	fields[0].Focus()
 
 	return TunnelForm{fields: fields, focused: 0, editIdx: editIdx}
@@ -150,8 +167,14 @@ func (f *TunnelForm) Value() config.TunnelEntry {
 	return config.TunnelEntry{Env: env, Name: name, Command: cmd, Args: splitArgs(rawArgs)}
 }
 
+// PasswordValue returns the raw password field input (empty = leave stored
+// password, if any, untouched).
+func (f *TunnelForm) PasswordValue() string {
+	return f.fields[tfPassword].Value()
+}
+
 func (f *TunnelForm) View(width int) string {
-	labels := []string{"환경     ", "이름     ", "커맨드   ", "인자     "}
+	labels := []string{"환경     ", "이름     ", "커맨드   ", "인자     ", "비밀번호 "}
 	var sb strings.Builder
 	sb.WriteString(formTitleStyle.Render(" 터널 편집 ") + "\n\n")
 	for i, field := range f.fields {
@@ -184,6 +207,7 @@ const (
 	hfPort
 	hfProxyJump
 	hfIdentityFile
+	hfPassword
 )
 
 // newHostForm creates a HostForm pre-filled with h (nil for add).
@@ -209,7 +233,10 @@ func newHostForm(h *config.HostEntry, editIdx int, envs []string, width int) Hos
 		makeTextInput("포트 (기본 40022)", port, clampFieldWidth(10, width)),
 		makeTextInput("ProxyJump (예: dev-bastion)", proxy, clampFieldWidth(30, width)),
 		makeTextInput("IdentityFile (예: ~/.ssh/id_rsa)", idfile, clampFieldWidth(40, width)),
+		makeTextInput(passwordPlaceholder("host", env, name, editIdx), "", clampFieldWidth(40, width)),
 	}
+	fields[hfPassword].CharLimit = 200
+	fields[hfPassword].EchoMode = textinput.EchoPassword
 	fields[0].Focus()
 
 	return HostForm{fields: fields, focused: 0, editIdx: editIdx}
@@ -260,6 +287,12 @@ func (f *HostForm) Value() config.HostEntry {
 	}
 }
 
+// PasswordValue returns the raw password field input (empty = leave stored
+// password, if any, untouched).
+func (f *HostForm) PasswordValue() string {
+	return f.fields[hfPassword].Value()
+}
+
 func (f *HostForm) View(width int) string {
 	labels := []string{
 		"환경         ",
@@ -269,6 +302,7 @@ func (f *HostForm) View(width int) string {
 		"Port         ",
 		"ProxyJump    ",
 		"IdentityFile ",
+		"비밀번호     ",
 	}
 	var sb strings.Builder
 	sb.WriteString(formTitleStyle.Render(" 호스트 편집 ") + "\n\n")

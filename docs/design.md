@@ -23,6 +23,10 @@ internal/
     store_test.go      config 패키지 단위 테스트
   tunnel/
     tunnel.go          Process·Manager — ControlMaster 기반 터널 수명 주기
+  keychain/
+    keychain.go        OS 키체인(macOS Keychain / Linux Secret Service) read/write 래퍼
+  sshpass/
+    sshpass.go         sshpass 설치 확인 + 커맨드 래핑 (SSHPASS env var)
   ui/
     model.go           bubbletea Model — Update/View 루프, 키 바인딩, 렌더링
     form.go            TunnelForm·HostForm·ConfirmDialog 오버레이
@@ -158,6 +162,41 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 
 ---
 
+## 비밀번호 자동 입력 (sshpass + OS 키체인)
+
+SSH 비대칭 키를 쓰지 않는 사용자를 위해, 접속·터널 최초 연결 시 비밀번호를 자동으로 채워준다. macOS/Linux만
+지원한다 (`sshpass`가 Windows용 표준 도구가 아니라 `plink.exe` 등 별도 명령 체계가 필요하므로 이번 범위에서
+제외 — 아래 "제약 및 설계 결정" 참고).
+
+```
+Hosts/Tunnels 탭 enter·space
+  └─ execSSH() / startTunnel()
+       └─ applyPassword(cmdName, args, pwKey)
+            ├─ keychain.Get(pwKey) 없음        → 원래 명령 그대로 실행 (기존 동작)
+            ├─ 있음 + sshpass.Available()      → sshpass.Wrap() 으로 감싸 SSHPASS env로 실행
+            └─ 있음 + sshpass 미설치            → 원래 명령 그대로 실행 + 상태 메시지에 경고 추가
+```
+
+- **키체인 조회 키**: `keychain.Key(kind, env, name)` → `"host:dev:bastion"` 형식. Host/Tunnel의
+  `(env, name)` 쌍이 이미 유일하므로(위 "이름 중복 제한") 별도 ID 없이 그대로 키로 쓴다.
+  `config.json`에는 비밀번호는 물론 저장 여부 플래그도 넣지 않는다 — 스키마 변경 없음.
+- **폼에 평문을 채우지 않는다**: 편집 폼(`HostForm`/`TunnelForm`)을 열 때 기존 비밀번호 값을 절대
+  textinput에 넣지 않고, `keychain.Get`으로 존재 여부만 확인해 placeholder를 "(저장됨 — 변경하려면
+  새로 입력)"로 바꾼다. 저장 시 필드가 비어 있으면 기존 값을 그대로 둔다.
+- **리네임 시 키 이전**: `savePassword()`가 편집 저장 시 이전 `(env, name)`으로 저장된 비밀번호가 있으면
+  새 키로 옮기고 이전 키를 지운다 — 비밀번호 필드를 비워둔 채 이름만 바꿔도 유실되지 않는다.
+- **삭제 시 정리**: Host/Tunnel 삭제 시 `keychain.Delete()`를 함께 호출한다. 명시적으로 비밀번호만 지우는
+  UI는 없다 — 지우려면 항목을 삭제 후 재생성한다.
+- **Clone은 비밀번호를 복사하지 않는다**: 동일 비밀번호가 여러 항목에 암묵적으로 퍼지는 것을 막기 위한
+  의도적 선택.
+- **경고 메시지는 콜백 결과에 합쳐서 반환한다**: 처음엔 `tea.Batch(setStatus(warning), execCmd)`로
+  별도 메시지를 띄우려 했으나, `tea.ExecProcess`가 완료된 뒤 콜백이 반환하는 "접속 종료"/"터널 시작됨"
+  메시지가 곧바로 뒤따라와 경고를 덮어써 버려 사용자가 볼 수 없었다(tmux로 실제 재현·확인). 그래서
+  `execSSH`/`startTunnel` 모두 경고 문자열을 콜백이 반환하는 최종 상태 메시지에 이어붙이는 방식으로
+  수정했다.
+
+---
+
 ## UI 레이어
 
 ### 키 바인딩
@@ -239,3 +278,18 @@ ProxyJump 필드는 SSH alias 형식으로 저장한다 (예: `"proxy_jump": "de
 - **Windows ControlMaster**: OpenSSH for Windows는 Unix domain socket을 지원하므로 동일 전략이 작동한다. `socketAlive()`에서 `ModeSocket` 검사만 예외 처리.
 - **기본 터널 목록**: `DefaultTunnelEntries()`에 env 필드가 포함된 DEV/STG/PROD 항목이 하드코딩되어 있다. 최초 실행 시에만 사용되며 이후 config.json이 우선한다.
 - **SSH alias와 ProxyJump 일관성**: alias가 `<env>-<name>` 형식이므로 ProxyJump도 동일 형식으로 저장해야 SSH config가 올바르게 생성된다. UI 폼의 placeholder에 `dev-bastion` 예시를 표시한다.
+- **비밀번호 자동 입력은 Windows 미지원**: `sshpass`가 Windows용 표준 도구가 아니어서(`plink.exe` 등
+  완전히 다른 명령 체계 필요) 이번 범위에서 제외했다. `internal/sshpass`/`internal/keychain`의 Go 코드
+  자체는 OS 분기가 없어 Windows에서도 컴파일은 되지만(`go-keyring`이 wincred를 지원), `execSSH`/
+  `startTunnel`이 호출하는 `sshpass` 바이너리가 없으므로 항상 미설치 경고로 폴백한다. Windows 지원은
+  `plink -pw` 기반 별도 래퍼가 필요해 후속 작업으로 미뤘다.
+- **Linux는 별도 코드 없이 지원된다**: sshpass 래핑 로직은 순수 `exec.Command` 조작이라 OS 분기가 없고,
+  `go-keyring`도 Linux Secret Service(D-Bus, gnome-keyring/kwallet)를 지원한다. `build.sh`는 로컬 OS가
+  darwin이 아니면 이미 로컬 개발용 바이너리를 빌드해 왔으므로(위 "배포 대상은 macOS뿐" 주석 참고),
+  sshpass 자동 설치 단계만 macOS(brew)/Linux(apt/dnf/pacman) 분기를 추가하면 된다. Secret Service가 없는
+  headless Linux(데스크톱 세션 없음)에서는 `keychain.Get`이 에러를 반환하는데, 이 경우도 "비밀번호 없음"과
+  동일하게 조용히 폴백해 연결 자체는 막지 않는다.
+- **SSHPASS 환경변수의 트레이드오프**: 비밀번호를 `-p` 플래그가 아니라 `SSHPASS` 환경변수로 전달해
+  `ps` 출력 노출은 막았지만, 같은 사용자 권한의 다른 프로세스가 `/proc/<pid>/environ`(Linux) 등으로
+  자식 프로세스의 환경변수를 읽을 수 있는 구조적 한계는 남는다. SSH 키 대신 비밀번호 자동 입력을
+  명시적으로 선택한 사용자를 위한 기능이므로 감수하는 트레이드오프로 문서화한다.

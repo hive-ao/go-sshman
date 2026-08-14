@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"sshman/internal/config"
+	"sshman/internal/keychain"
+	"sshman/internal/sshpass"
 	"sshman/internal/tunnel"
 )
 
@@ -477,14 +480,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.activeTab == TabHosts {
 				if key.Matches(msg, keys.Enter) {
 					if item, ok := m.hostList.SelectedItem().(hostItem); ok {
-						return m, m.execSSH("ssh", []string{config.SSHAlias(item.host.Env, item.host.Name)})
+						pwKey := keychain.Key("host", item.host.Env, item.host.Name)
+						return m, m.execSSH("ssh", []string{config.SSHAlias(item.host.Env, item.host.Name)}, pwKey)
 					}
 				}
 			} else {
 				if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
 					name := config.EntryLabel(item.entry.Env, item.entry.Name)
 					if item.entry.IsInteractive() {
-						return m, m.execSSH(item.entry.Command, item.entry.Args)
+						pwKey := keychain.Key("tunnel", item.entry.Env, item.entry.Name)
+						return m, m.execSSH(item.entry.Command, item.entry.Args, pwKey)
 					}
 					if item.process.IsRunning() {
 						_ = item.process.Stop()
@@ -526,6 +531,12 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.tunnelForm.err = "이름을 입력하세요"
 			return m, nil
 		}
+		oldEnv, oldName := "", ""
+		if m.formMode == FormModeTunnelEdit {
+			if item, ok := m.tunnelList.SelectedItem().(tunnelItem); ok {
+				oldEnv, oldName = item.entry.Env, item.entry.Name
+			}
+		}
 		var err error
 		if m.formMode == FormModeTunnelAdd {
 			err = m.store.AddTunnel(val)
@@ -539,9 +550,14 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.tunnelForm.err = err.Error()
 			return m, nil
 		}
+		pwWarning := savePassword("tunnel", oldEnv, oldName, val.Env, val.Name, m.tunnelForm.PasswordValue())
 		m.formMode = FormModeNone
 		m.rebuildTunnelList()
-		return m, setStatus("저장됨: " + config.EntryLabel(val.Env, val.Name))
+		status := "저장됨: " + config.EntryLabel(val.Env, val.Name)
+		if pwWarning != "" {
+			status += " (" + pwWarning + ")"
+		}
+		return m, setStatus(status)
 
 	case FormModeHostAdd, FormModeHostEdit:
 		done, cancelled := m.hostForm.Update(msg)
@@ -557,6 +573,12 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.hostForm.err = "이름을 입력하세요"
 			return m, nil
 		}
+		oldEnv, oldName := "", ""
+		if m.formMode == FormModeHostEdit {
+			if item, ok := m.hostList.SelectedItem().(hostItem); ok {
+				oldEnv, oldName = item.host.Env, item.host.Name
+			}
+		}
 		var err error
 		if m.formMode == FormModeHostAdd {
 			err = m.store.AddHost(val)
@@ -567,9 +589,14 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.hostForm.err = err.Error()
 			return m, nil
 		}
+		pwWarning := savePassword("host", oldEnv, oldName, val.Env, val.Name, m.hostForm.PasswordValue())
 		m.formMode = FormModeNone
 		m.rebuildHostList()
-		return m, setStatus("저장됨: " + config.EntryLabel(val.Env, val.Name))
+		status := "저장됨: " + config.EntryLabel(val.Env, val.Name)
+		if pwWarning != "" {
+			status += " (" + pwWarning + ")"
+		}
+		return m, setStatus(status)
 
 	case FormModeConfirmDelete:
 		confirmed, done := m.confirmDlg.Update(msg)
@@ -587,6 +614,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if p, ok := m.tunnelMgr.Get(item.entry.Env, item.entry.Name); ok {
 					_ = p.Stop()
 				}
+				_ = keychain.Delete(keychain.Key("tunnel", item.entry.Env, item.entry.Name))
 			}
 			_ = m.store.DeleteTunnel(m.pendingIdx)
 			m.rebuildTunnelList()
@@ -595,6 +623,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		name := ""
 		if item, ok := m.hostList.SelectedItem().(hostItem); ok {
 			name = config.EntryLabel(item.host.Env, item.host.Name)
+			_ = keychain.Delete(keychain.Key("host", item.host.Env, item.host.Name))
 		}
 		_ = m.store.DeleteHost(m.pendingIdx)
 		m.rebuildHostList()
@@ -648,10 +677,64 @@ func (m Model) openBrowser(item tunnelItem) tea.Cmd {
 	return setStatus("브라우저 열기: " + url)
 }
 
-func (m Model) execSSH(command string, args []string) tea.Cmd {
-	cmd := exec.Command(command, withDefaultSSHOption(args, "ConnectTimeout=15")...)
+// savePassword persists the form's password input into the OS keychain.
+// When an edit renamed the entry (oldEnv/oldName differ from the saved
+// env/name), it migrates the existing secret to the new key so a rename
+// without retyping the password doesn't silently lose it. Returns a warning
+// to surface in the status line on keychain failure, or "" otherwise.
+func savePassword(kind, oldEnv, oldName, newEnv, newName, pw string) string {
+	newKey := keychain.Key(kind, newEnv, newName)
+	if oldName != "" {
+		oldKey := keychain.Key(kind, oldEnv, oldName)
+		if oldKey != newKey {
+			if existing, ok, _ := keychain.Get(oldKey); ok {
+				_ = keychain.Delete(oldKey)
+				if pw == "" {
+					pw = existing
+				}
+			}
+		}
+	}
+	if pw == "" {
+		return ""
+	}
+	if err := keychain.Set(newKey, pw); err != nil {
+		return "비밀번호 저장 실패: " + err.Error()
+	}
+	return ""
+}
+
+// applyPassword looks up a stored password for pwKey and, when found and
+// sshpass is installed, wraps cmdName/args to auto-fill it via SSHPASS.
+// When a password is stored but sshpass is missing, the original command is
+// returned unchanged along with a warning to surface in the status line —
+// the connection still proceeds with a manual password prompt.
+func applyPassword(cmdName string, args []string, pwKey string) (finalCmd string, finalArgs, env []string, warning string) {
+	pw, ok, _ := keychain.Get(pwKey)
+	if !ok {
+		return cmdName, args, nil, ""
+	}
+	if !sshpass.Available() {
+		return cmdName, args, nil, "sshpass 미설치: 자동 입력 생략, 직접 입력하세요"
+	}
+	c, a, e := sshpass.Wrap(cmdName, args, pw)
+	return c, a, e, ""
+}
+
+func (m Model) execSSH(command string, args []string, pwKey string) tea.Cmd {
+	args = withDefaultSSHOption(args, "ConnectTimeout=15")
+	cmdName, finalArgs, env, warning := applyPassword(command, args, pwKey)
+
+	cmd := exec.Command(cmdName, finalArgs...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
-		return appStatusMsg("접속 종료")
+		msg := "접속 종료"
+		if warning != "" {
+			msg += " (" + warning + ")"
+		}
+		return appStatusMsg(msg)
 	})
 }
 
@@ -673,12 +756,19 @@ func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
 	cmdName, args := p.BuildForegroundArgs()
 	p.Entry.Args = originalArgs
 
-	cmd := exec.Command(cmdName, args...)
+	pwKey := keychain.Key("tunnel", p.Entry.Env, p.Entry.Name)
+	finalCmd, finalArgs, env, warning := applyPassword(cmdName, args, pwKey)
+
+	cmd := exec.Command(finalCmd, finalArgs...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		msg := ""
 		if tunnel.SocketAlive(p.SocketPath()) {
 			p.MarkRunning()
 			p.SetRemappedPorts(remapped)
-			msg := "터널 시작됨: " + p.Entry.Name
+			msg = "터널 시작됨: " + p.Entry.Name
 			if len(remapped) > 0 {
 				var parts []string
 				for old, newp := range remapped {
@@ -686,17 +776,22 @@ func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
 				}
 				msg += " (포트 재배정: " + strings.Join(parts, ", ") + ")"
 			}
-			return appStatusMsg(msg)
+		} else {
+			errMsg := ""
+			if err != nil {
+				errMsg = err.Error()
+			}
+			p.MarkStopped(errMsg)
+			if errMsg != "" {
+				msg = "실패: " + p.Entry.Name + " (" + errMsg + ")"
+			} else {
+				msg = "터널 연결 실패: " + p.Entry.Name
+			}
 		}
-		errMsg := ""
-		if err != nil {
-			errMsg = err.Error()
+		if warning != "" {
+			msg += " [" + warning + "]"
 		}
-		p.MarkStopped(errMsg)
-		if errMsg != "" {
-			return appStatusMsg("실패: " + p.Entry.Name + " (" + errMsg + ")")
-		}
-		return appStatusMsg("터널 연결 실패: " + p.Entry.Name)
+		return appStatusMsg(msg)
 	})
 }
 
