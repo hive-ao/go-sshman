@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-09-07
+
+CLI 직접 명령(비-TUI) 지원 추가 — `sshman tunnel {list,start,stop,add,edit,rm,open}`, `sshman host {list,connect,add,edit,rm}`, `sshman config export-ssh`로 TUI의 모든 조작을 셸에서 직접 호출 가능. 인자 없는 `sshman`은 그대로 TUI 실행(`sshman tui`와 동일). `--output human|json` 지원.
+비밀번호 자동 입력·브라우저 열기·비밀번호 키 이전 로직을 `internal/ui`에서 `internal/sshrun`·`internal/browser`·`keychain.SaveWithMigration`으로 분리해 TUI/CLI 공용화.
+
 ## 2026-08-14
 
 SSH 비밀번호 자동 입력(sshpass 연동) 추가 — 호스트/터널에 저장한 비밀번호를 접속 시 자동 입력, OS

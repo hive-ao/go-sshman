@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -15,9 +14,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"sshman/internal/browser"
 	"sshman/internal/config"
 	"sshman/internal/keychain"
-	"sshman/internal/sshpass"
+	"sshman/internal/sshrun"
 	"sshman/internal/tunnel"
 )
 
@@ -550,7 +550,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.tunnelForm.err = err.Error()
 			return m, nil
 		}
-		pwWarning := savePassword("tunnel", oldEnv, oldName, val.Env, val.Name, m.tunnelForm.PasswordValue())
+		pwWarning := keychain.SaveWithMigration("tunnel", oldEnv, oldName, val.Env, val.Name, m.tunnelForm.PasswordValue())
 		m.formMode = FormModeNone
 		m.rebuildTunnelList()
 		status := "저장됨: " + config.EntryLabel(val.Env, val.Name)
@@ -589,7 +589,7 @@ func (m Model) updateOverlay(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.hostForm.err = err.Error()
 			return m, nil
 		}
-		pwWarning := savePassword("host", oldEnv, oldName, val.Env, val.Name, m.hostForm.PasswordValue())
+		pwWarning := keychain.SaveWithMigration("host", oldEnv, oldName, val.Env, val.Name, m.hostForm.PasswordValue())
 		m.formMode = FormModeNone
 		m.rebuildHostList()
 		status := "저장됨: " + config.EntryLabel(val.Env, val.Name)
@@ -664,66 +664,13 @@ func (m Model) openBrowser(item tunnelItem) tea.Cmd {
 		}
 	}
 	url := "http://localhost:" + port
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("cmd", "/c", "start", url)
-	case "darwin":
-		cmd = exec.Command("open", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
-	}
-	_ = cmd.Start()
+	_ = browser.Open(url)
 	return setStatus("브라우저 열기: " + url)
 }
 
-// savePassword persists the form's password input into the OS keychain.
-// When an edit renamed the entry (oldEnv/oldName differ from the saved
-// env/name), it migrates the existing secret to the new key so a rename
-// without retyping the password doesn't silently lose it. Returns a warning
-// to surface in the status line on keychain failure, or "" otherwise.
-func savePassword(kind, oldEnv, oldName, newEnv, newName, pw string) string {
-	newKey := keychain.Key(kind, newEnv, newName)
-	if oldName != "" {
-		oldKey := keychain.Key(kind, oldEnv, oldName)
-		if oldKey != newKey {
-			if existing, ok, _ := keychain.Get(oldKey); ok {
-				_ = keychain.Delete(oldKey)
-				if pw == "" {
-					pw = existing
-				}
-			}
-		}
-	}
-	if pw == "" {
-		return ""
-	}
-	if err := keychain.Set(newKey, pw); err != nil {
-		return "비밀번호 저장 실패: " + err.Error()
-	}
-	return ""
-}
-
-// applyPassword looks up a stored password for pwKey and, when found and
-// sshpass is installed, wraps cmdName/args to auto-fill it via SSHPASS.
-// When a password is stored but sshpass is missing, the original command is
-// returned unchanged along with a warning to surface in the status line —
-// the connection still proceeds with a manual password prompt.
-func applyPassword(cmdName string, args []string, pwKey string) (finalCmd string, finalArgs, env []string, warning string) {
-	pw, ok, _ := keychain.Get(pwKey)
-	if !ok {
-		return cmdName, args, nil, ""
-	}
-	if !sshpass.Available() {
-		return cmdName, args, nil, "sshpass 미설치: 자동 입력 생략, 직접 입력하세요"
-	}
-	c, a, e := sshpass.Wrap(cmdName, args, pw)
-	return c, a, e, ""
-}
-
 func (m Model) execSSH(command string, args []string, pwKey string) tea.Cmd {
-	args = withDefaultSSHOption(args, "ConnectTimeout=15")
-	cmdName, finalArgs, env, warning := applyPassword(command, args, pwKey)
+	args = sshrun.WithDefaultSSHOption(args, "ConnectTimeout=15")
+	cmdName, finalArgs, env, warning := sshrun.ApplyPassword(command, args, pwKey)
 
 	cmd := exec.Command(cmdName, finalArgs...)
 	if len(env) > 0 {
@@ -738,17 +685,6 @@ func (m Model) execSSH(command string, args []string, pwKey string) tea.Cmd {
 	})
 }
 
-// withDefaultSSHOption prepends "-o <option>" unless the key is already present in args.
-func withDefaultSSHOption(args []string, option string) []string {
-	key := strings.ToLower(strings.SplitN(option, "=", 2)[0])
-	for _, a := range args {
-		if strings.Contains(strings.ToLower(a), key) {
-			return args
-		}
-	}
-	return append([]string{"-o", option}, args...)
-}
-
 func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
 	patchedArgs, remapped := tunnel.PatchPortConflicts(p.Entry.Args)
 	originalArgs := p.Entry.Args
@@ -757,7 +693,7 @@ func (m Model) startTunnel(p *tunnel.Process) tea.Cmd {
 	p.Entry.Args = originalArgs
 
 	pwKey := keychain.Key("tunnel", p.Entry.Env, p.Entry.Name)
-	finalCmd, finalArgs, env, warning := applyPassword(cmdName, args, pwKey)
+	finalCmd, finalArgs, env, warning := sshrun.ApplyPassword(cmdName, args, pwKey)
 
 	cmd := exec.Command(finalCmd, finalArgs...)
 	if len(env) > 0 {

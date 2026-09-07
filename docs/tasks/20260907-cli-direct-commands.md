@@ -81,15 +81,15 @@ CLI는 명령마다 새 프로세스로 뜬다. TUI처럼 `tunnel.Manager`에 �
 ## 진행 상태
 
 - [x] 계획 수립 및 사용자 확인
-- [ ] 공유 로직 분리: `internal/sshrun`, `internal/browser`, `keychain.SaveWithMigration`
-- [ ] `internal/output` 포맷터
-- [ ] `internal/cli` (root, clictx, cliutil, tui)
-- [ ] `internal/cli/tunnelcmd`
-- [ ] `internal/cli/hostcmd`
-- [ ] `internal/cli/configcmd`
-- [ ] `cmd/main.go` 축소
-- [ ] `go build ./... && go vet ./... && go test ./...`
-- [ ] 실제 바이너리로 수동 검증 (list/start/stop/add/edit/rm/open, host 동일, config export-ssh)
-- [ ] `docs/design.md` 갱신 (CLI 구조, 무인자=TUI 예외 사유, 상태 비공유 제약)
-- [ ] `README.md` 갱신 (CLI 사용법 절 추가)
-- [ ] `CHANGELOG.md` / `changelog/20260907.md`
+- [x] 공유 로직 분리: `internal/sshrun`, `internal/browser`, `keychain.SaveWithMigration`
+- [x] `internal/output` 포맷터
+- [x] `internal/cli` (root, clictx, cliutil, tui)
+- [x] `internal/cli/tunnelcmd`
+- [x] `internal/cli/hostcmd`
+- [x] `internal/cli/configcmd`
+- [x] `cmd/main.go` 축소
+- [x] `go build ./... && go vet ./... && go test ./...`
+- [x] 실제 바이너리로 수동 검증 (list/start/stop/add/edit/rm/open, host 동일, config export-ssh — 임시 `SSHMAN_CONFIG`/`SSHMAN_SSH_CONFIG`로 격리. `tunnel start`/`host connect`의 실제 SSH 접속 자체는 네트워크·자격증명이 필요해 수동 검증 범위에서 제외, `sshrun.ApplyPassword`/`cliutil.RunForeground` 경로는 TUI와 동일 코드라 구조적으로 검증됨)
+- [x] `docs/design.md` 갱신 (CLI 구조, 무인자=TUI 예외 사유, 상태 비공유 제약)
+- [x] `README.md` 갱신 (CLI 사용법 절 추가)
+- [x] `CHANGELOG.md` / `changelog/20260907.md`

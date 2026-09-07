@@ -14,9 +14,17 @@
 
 ```
 cmd/
-  main.go              진입점 — 설정 로드 후 bubbletea 실행
+  main.go              진입점 — os.Exit(cli.Execute())만 호출
 
 internal/
+  cli/
+    root.go            NewRootCmd()·Execute() — 루트 커맨드, 도메인 서브커맨드 연결
+    tui.go             runTUI(ctx) — bubbletea 실행부 (구 main.go), "tui" 서브커맨드
+    clictx/            Context{Store, Mgr} — PersistentPreRunE에서 1회 로드
+    cliutil/           RunForeground(전경 실행+비밀번호 자동입력), PromptPassword(echo 없는 입력)
+    tunnelcmd/         sshman tunnel {list,start,stop,add,edit,rm,open}
+    hostcmd/           sshman host {list,connect,add,edit,rm}
+    configcmd/         sshman config export-ssh
   config/
     store.go           TunnelEntry·HostEntry·Store 정의, JSON 저장소, SSH config 쓰기, CRUD
     parser.go          ParseSSHConfig — SSH config 파일 파서 (공개 API, 현재 미사용)
@@ -24,13 +32,31 @@ internal/
   tunnel/
     tunnel.go          Process·Manager — ControlMaster 기반 터널 수명 주기
   keychain/
-    keychain.go        OS 키체인(macOS Keychain / Linux Secret Service) read/write 래퍼
+    keychain.go        OS 키체인(macOS Keychain / Linux Secret Service) read/write 래퍼 + SaveWithMigration(rename 시 키 이전)
   sshpass/
     sshpass.go         sshpass 설치 확인 + 커맨드 래핑 (SSHPASS env var)
+  sshrun/
+    sshrun.go          ApplyPassword·WithDefaultSSHOption — ui/cli 공용 SSH 실행 준비 로직
+  browser/
+    browser.go         Open(url) — OS별 브라우저 실행, ui/cli 공용
+  output/
+    output.go          Format(human|json)·Tabler·Write — CLI list류 출력 포맷터
   ui/
     model.go           bubbletea Model — Update/View 루프, 키 바인딩, 렌더링
     form.go            TunnelForm·HostForm·ConfirmDialog 오버레이
 ```
+
+### CLI ↔ TUI 관계
+
+`sshman`은 TUI와 CLI 직접 명령을 모두 제공한다. **인자 없이 `sshman`만 실행하면 TUI가 뜬다** (`sshman tui`와 동일) — `~/.claude/guidelines/go-cli.md`의 "루트 커맨드는 인자 없으면 도움말만 출력한다" 원칙에 대한 **명시적 예외**다. 기존 사용 습관(`sshman` 한 마디로 TUI 진입)을 깨지 않는 것이 CLI 서브커맨드 추가보다 우선한다는 사용자 판단(2026-09-07)에 따른 것이다. `sshman tunnel ...`/`sshman host ...`/`sshman config ...`는 각각 TUI의 동일 기능을 셸에서 직접 호출할 수 있게 한다 (`docs/tasks/20260907-cli-direct-commands.md` 참고).
+
+**공유 로직 분리 원칙**: 비밀번호 자동 입력(`sshrun`), 브라우저 열기(`browser`), 비밀번호 키 이전(`keychain.SaveWithMigration`)은 TUI 전용 로직이 아니라 CLI도 동일하게 필요하므로 `internal/ui` 밖으로 분리했다. `ui`와 `cli`는 이 패키지들을 호출만 하고 서로를 참조하지 않는다(`go.md`의 "상위→하위" 의존 원칙).
+
+### CLI 실행 모델 — 상태 비공유
+
+CLI 서브커맨드는 호출마다 새 프로세스로 뜬다. TUI처럼 `tunnel.Manager`에 실행 상태(`status`/`startedAt`/포트 재배정)가 메모리에 남지 않으므로, **모든 CLI 명령은 SSH ControlMaster 소켓 파일의 생존 여부(`tunnel.SocketAlive`)만으로 실행 상태를 판단한다.** `tunnel list`의 uptime은 항상 표시하지 않는다(과거 시작 시각을 알 방법이 없음). `tunnel open`은 포트 재배정 정보(`PatchPortConflicts`의 결과)를 알 수 없다 — 재배정은 그 터널을 **시작한 프로세스의 메모리에만** 남으므로, 시작 시 포트 충돌이 없었던 터널만 `tunnel open`으로 정확히 열린다.
+
+`tunnel.CleanupAllSockets()`(잔여 소켓 정리)는 **TUI 실행 경로(`cli.runTUI`)에서만** 호출한다. CLI 서브커맨드 공통 초기화(`clictx.Context.Load`)에서 호출하면 `tunnel list` 한 번에 사용자가 띄워둔 다른 모든 터널이 강제 종료된다 — 세션 시작(TUI 진입) 시점에만 의미 있는 정리이기 때문이다.
 
 ---
 
@@ -169,13 +195,15 @@ SSH 비대칭 키를 쓰지 않는 사용자를 위해, 접속·터널 최초 �
 제외 — 아래 "제약 및 설계 결정" 참고).
 
 ```
-Hosts/Tunnels 탭 enter·space
-  └─ execSSH() / startTunnel()
-       └─ applyPassword(cmdName, args, pwKey)
+Hosts/Tunnels 탭 enter·space (ui) / tunnel start·host connect (cli)
+  └─ execSSH() / startTunnel() (ui)  ·  cliutil.RunForeground() (cli)
+       └─ sshrun.ApplyPassword(cmdName, args, pwKey)
             ├─ keychain.Get(pwKey) 없음        → 원래 명령 그대로 실행 (기존 동작)
             ├─ 있음 + sshpass.Available()      → sshpass.Wrap() 으로 감싸 SSHPASS env로 실행
-            └─ 있음 + sshpass 미설치            → 원래 명령 그대로 실행 + 상태 메시지에 경고 추가
+            └─ 있음 + sshpass 미설치            → 원래 명령 그대로 실행 + 경고 메시지 추가
 ```
+
+`sshrun.ApplyPassword`/`sshrun.WithDefaultSSHOption`은 `internal/sshrun`의 공개 함수로, TUI(`ui.execSSH`/`ui.startTunnel`)와 CLI(`cliutil.RunForeground`)가 동일하게 호출한다 — SSH 실행 준비 로직이 두 곳에서 어긋나지 않도록 한 곳에 둔다.
 
 - **키체인 조회 키**: `keychain.Key(kind, env, name)` → `"host:dev:bastion"` 형식. Host/Tunnel의
   `(env, name)` 쌍이 이미 유일하므로(위 "이름 중복 제한") 별도 ID 없이 그대로 키로 쓴다.
@@ -183,8 +211,9 @@ Hosts/Tunnels 탭 enter·space
 - **폼에 평문을 채우지 않는다**: 편집 폼(`HostForm`/`TunnelForm`)을 열 때 기존 비밀번호 값을 절대
   textinput에 넣지 않고, `keychain.Get`으로 존재 여부만 확인해 placeholder를 "(저장됨 — 변경하려면
   새로 입력)"로 바꾼다. 저장 시 필드가 비어 있으면 기존 값을 그대로 둔다.
-- **리네임 시 키 이전**: `savePassword()`가 편집 저장 시 이전 `(env, name)`으로 저장된 비밀번호가 있으면
-  새 키로 옮기고 이전 키를 지운다 — 비밀번호 필드를 비워둔 채 이름만 바꿔도 유실되지 않는다.
+- **리네임 시 키 이전**: `keychain.SaveWithMigration()`이 편집 저장 시 이전 `(env, name)`으로 저장된
+  비밀번호가 있으면 새 키로 옮기고 이전 키를 지운다 — 비밀번호 필드를 비워둔 채 이름만 바꿔도
+  유실되지 않는다. TUI 폼 저장과 CLI `tunnel edit`/`host edit --new-name`이 동일하게 호출한다.
 - **삭제 시 정리**: Host/Tunnel 삭제 시 `keychain.Delete()`를 함께 호출한다. 명시적으로 비밀번호만 지우는
   UI는 없다 — 지우려면 항목을 삭제 후 재생성한다.
 - **Clone은 비밀번호를 복사하지 않는다**: 동일 비밀번호가 여러 항목에 암묵적으로 퍼지는 것을 막기 위한

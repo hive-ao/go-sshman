@@ -10,4 +10,4 @@
 
 ## CLI
 
-- [ ] CLI 직접 명령(비-TUI) 지원 — tunnel/host CRUD·시작/중지/접속을 서브커맨드로 노출 ([파일](20260907-cli-direct-commands.md))
+- [x] CLI 직접 명령(비-TUI) 지원 — tunnel/host CRUD·시작/중지/접속을 서브커맨드로 노출 ([파일](20260907-cli-direct-commands.md))

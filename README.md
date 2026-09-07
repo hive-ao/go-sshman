@@ -49,8 +49,10 @@ copy dist\sshman-windows-amd64.exe C:\Windows\System32\sshman.exe
 ## 실행
 
 ```bash
-sshman
+sshman        # TUI 실행
 ```
+
+`sshman`은 TUI 외에 셸에서 바로 호출하는 **직접 명령(CLI)** 도 지원한다. 아래 "CLI 직접 명령" 참고.
 
 ## 화면 구성
 
@@ -97,6 +99,32 @@ sshman
 | `d` | 선택된 호스트 삭제 |
 | `/` | 호스트 이름 필터링 |
 | `tab` | Tunnels 탭으로 전환 |
+
+## CLI 직접 명령
+
+TUI의 모든 조작(터널 시작/중지/추가/수정/삭제/브라우저 열기, 호스트 접속/추가/수정/삭제)을 셸에서 직접 호출할 수 있다. 이름/환경으로 대상을 지정하는 `--env` 플래그를 공통으로 쓴다 (미지정 시 env 없는 항목).
+
+```bash
+sshman tunnel list [--env dev] [-o human|json]   # 터널 목록 (실행 여부는 소켓 생존으로 판단)
+sshman tunnel start <name> [--env dev]           # 시작 (대화형 터널은 즉시 접속)
+sshman tunnel stop <name> [--env dev]            # 중지
+sshman tunnel stop --all                         # 전체 중지
+sshman tunnel add <name> --env dev -- <ssh-args...>          # 추가 (SSH 인자는 -- 뒤에)
+sshman tunnel edit <name> --env dev [--new-name x] [-- <ssh-args...>]  # 수정 (미지정 필드 유지)
+sshman tunnel rm <name> [--env dev]              # 삭제
+sshman tunnel open <name> [--env dev]            # 실행 중인 포트 포워딩 터널을 브라우저로 열기
+
+sshman host list [--env dev] [-o human|json]     # 호스트 목록
+sshman host connect <name> [--env dev]           # SSH 접속
+sshman host add <name> --env dev --hostname <ip> [--user u] [--port p] [--proxy-jump alias] [--identity-file path]
+sshman host edit <name> --env dev [--new-name x] [--hostname ip] ...   # 수정 (미지정 필드 유지)
+sshman host rm <name> [--env dev]                # 삭제
+
+sshman config export-ssh                         # ~/.ssh/config 재생성 (TUI ctrl+e와 동일)
+```
+
+- 비밀번호는 `--ask-password`를 붙이면 에코 없이 입력받아 OS 키체인에 저장한다 (평문 플래그 인자로는 받지 않는다).
+- **CLI는 명령마다 새 프로세스로 뜬다** — TUI처럼 실행 상태를 메모리에 유지하지 않고, SSH 소켓 파일의 생존 여부로만 판단한다. `tunnel open`은 시작 시 포트 충돌이 없었던 터널만 정확히 연다 (자세한 제약은 `docs/design.md` "CLI 실행 모델" 참고).
 
 ## SSH 접속 시 비밀번호 자동 입력
 

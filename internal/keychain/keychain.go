@@ -44,3 +44,31 @@ func Delete(key string) error {
 	}
 	return err
 }
+
+// SaveWithMigration stores pw under the (kind, newEnv, newName) key. When the
+// entry was renamed (oldName differs from newName, or oldEnv from newEnv) and
+// a secret already exists under the old (kind, oldEnv, oldName) key, it is
+// moved to the new key so a rename without retyping the password doesn't
+// silently lose it. oldName == "" means there is no previous entry (add, not
+// edit). Returns a warning to surface on keychain failure, or "" otherwise.
+func SaveWithMigration(kind, oldEnv, oldName, newEnv, newName, pw string) (warning string) {
+	newKey := Key(kind, newEnv, newName)
+	if oldName != "" {
+		oldKey := Key(kind, oldEnv, oldName)
+		if oldKey != newKey {
+			if existing, ok, _ := Get(oldKey); ok {
+				_ = Delete(oldKey)
+				if pw == "" {
+					pw = existing
+				}
+			}
+		}
+	}
+	if pw == "" {
+		return ""
+	}
+	if err := Set(newKey, pw); err != nil {
+		return "비밀번호 저장 실패: " + err.Error()
+	}
+	return ""
+}
