@@ -8,8 +8,8 @@ package clictx
 import (
 	"os"
 
-	"sshman/internal/config"
-	"sshman/internal/tunnel"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/tunnel"
 )
 
 // Context bundles the persistent store and the in-process tunnel manager.

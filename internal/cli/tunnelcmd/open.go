@@ -7,10 +7,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sshman/internal/browser"
-	"sshman/internal/cli/clictx"
-	"sshman/internal/config"
-	"sshman/internal/tunnel"
+	"github.com/hive-ao/go-sshman/internal/browser"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/tunnel"
 )
 
 func newOpenCmd(ctx *clictx.Context) *cobra.Command {

@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/config"
-	"sshman/internal/keychain"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/keychain"
 )
 
 func newRmCmd(ctx *clictx.Context) *cobra.Command {

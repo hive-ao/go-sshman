@@ -5,9 +5,9 @@ package hostcmd
 import (
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/config"
-	"sshman/internal/output"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/output"
 )
 
 // hostRow is one row of "host list" output (human table or JSON).

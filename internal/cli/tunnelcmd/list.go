@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/output"
-	"sshman/internal/tunnel"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/output"
+	"github.com/hive-ao/go-sshman/internal/tunnel"
 )
 
 // tunnelRow is one row of "tunnel list" output (human table or JSON).

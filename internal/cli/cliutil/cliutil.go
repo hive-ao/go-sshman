@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/term"
 
-	"sshman/internal/sshrun"
+	"github.com/hive-ao/go-sshman/internal/sshrun"
 )
 
 // RunForeground runs cmdName/args attached to the current process's stdio

@@ -7,8 +7,8 @@ package tunnelcmd
 import (
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/config"
 )
 
 // NewCommand builds the "tunnel" command and its verb subcommands.

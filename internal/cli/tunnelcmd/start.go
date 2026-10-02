@@ -8,12 +8,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/cli/cliutil"
-	"sshman/internal/config"
-	"sshman/internal/keychain"
-	"sshman/internal/sshrun"
-	"sshman/internal/tunnel"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/cli/cliutil"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/keychain"
+	"github.com/hive-ao/go-sshman/internal/sshrun"
+	"github.com/hive-ao/go-sshman/internal/tunnel"
 )
 
 func newStartCmd(ctx *clictx.Context) *cobra.Command {

@@ -14,10 +14,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/cli/configcmd"
-	"sshman/internal/cli/hostcmd"
-	"sshman/internal/cli/tunnelcmd"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/cli/configcmd"
+	"github.com/hive-ao/go-sshman/internal/cli/hostcmd"
+	"github.com/hive-ao/go-sshman/internal/cli/tunnelcmd"
 )
 
 // NewRootCmd builds the full command tree.
