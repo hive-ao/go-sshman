@@ -214,8 +214,8 @@ SSHMAN_SSH_CONFIG=/path/to/ssh_config sshman
 ## 소스에서 빌드
 
 ```bash
-git clone ...
-cd sshman
+git clone https://github.com/hive-ao/go-sshman.git
+cd go-sshman
 go mod tidy
 
 # macOS

@@ -14,11 +14,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"sshman/internal/browser"
-	"sshman/internal/config"
-	"sshman/internal/keychain"
-	"sshman/internal/sshrun"
-	"sshman/internal/tunnel"
+	"github.com/hive-ao/go-sshman/internal/browser"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/keychain"
+	"github.com/hive-ao/go-sshman/internal/sshrun"
+	"github.com/hive-ao/go-sshman/internal/tunnel"
 )
 
 // ─────────────────────────────────────────────────────────────────────────────

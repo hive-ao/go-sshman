@@ -9,8 +9,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"sshman/internal/config"
-	"sshman/internal/keychain"
+	"github.com/hive-ao/go-sshman/internal/config"
+	"github.com/hive-ao/go-sshman/internal/keychain"
 )
 
 // passwordPlaceholder returns the password field placeholder: a hint that a

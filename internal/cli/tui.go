@@ -9,9 +9,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
-	"sshman/internal/tunnel"
-	"sshman/internal/ui"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/tunnel"
+	"github.com/hive-ao/go-sshman/internal/ui"
 )
 
 // runTUI starts the bubbletea program. It is the default action for the

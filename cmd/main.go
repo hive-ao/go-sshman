@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"sshman/internal/cli"
+	"github.com/hive-ao/go-sshman/internal/cli"
 )
 
 func main() {

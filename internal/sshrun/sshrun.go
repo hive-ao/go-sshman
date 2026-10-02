@@ -9,8 +9,8 @@ package sshrun
 import (
 	"strings"
 
-	"sshman/internal/keychain"
-	"sshman/internal/sshpass"
+	"github.com/hive-ao/go-sshman/internal/keychain"
+	"github.com/hive-ao/go-sshman/internal/sshpass"
 )
 
 // ApplyPassword looks up a stored password for pwKey and, when found and

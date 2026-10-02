@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"sshman/internal/cli/clictx"
+	"github.com/hive-ao/go-sshman/internal/cli/clictx"
 )
 
 // NewCommand builds the "config" command and its verb subcommands.
