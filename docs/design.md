@@ -52,6 +52,17 @@ internal/
 
 **공유 로직 분리 원칙**: 비밀번호 자동 입력(`sshrun`), 브라우저 열기(`browser`), 비밀번호 키 이전(`keychain.SaveWithMigration`)은 TUI 전용 로직이 아니라 CLI도 동일하게 필요하므로 `internal/ui` 밖으로 분리했다. `ui`와 `cli`는 이 패키지들을 호출만 하고 서로를 참조하지 않는다(`go.md`의 "상위→하위" 의존 원칙).
 
+### 에이전트 모드 (`--agent`) — 2026-11-05
+
+`sshman-mcp`(go-mcp-server)와 스크립트가 부르는 비대화형 계약. 이 저장소는 콘솔에서 직접 쓰는 도구라 그대로 두고(사람 결정), 필요한 만큼만 더했다.
+
+- **봉투**: hive CLI 공통 `{status,data,meta}`/`{status:"error",error:{code,message,human_command}}`. 명령 코드는 바꾸지 않고 `internal/cli/agentmode.Run`이 stdout을 가로채 감싼다 — JSON으로 나온 것(`--output json`의 list)은 그대로 `data`, 나머지는 `{"message": …}`. stdin은 `/dev/null`이라 프롬프트가 멈추지 않고 바로 실패한다. 비공개 `go-platform-cli`에 의존하지 않고 로컬로 구현한다.
+- **정책**(`agentmode.Policy`, 루트 `PersistentPreRunE`에서 명령 경로별로 한 곳):
+  - 늘 거부(`refused`, 종료 4): TUI·`host connect`·대화형 터널의 `tunnel start`·`--ask-password`. 터미널이 필요하고, 에이전트가 임의 ssh 세션을 여는 길이다.
+  - 기본으로 막힘(`not_allowed`, 종료 4): `tunnel add|edit|rm`·`host add|edit|rm`·`config export-ssh`. **터널 항목은 `Command`와 `Args`를 담고 `tunnel start`가 그대로 실행한다** — `tunnel add t --command sh -- -c '…'` 후 `tunnel start t`가 임의 명령 실행이라, 항목을 쓰는 명령은 되돌릴 수 있어도 닫는다. `rm`은 키체인 비밀번호도 지운다. 여는 것은 사람이 공용 허용 목록(`~/.config/hive-cli/allow.yaml`의 `sshman:`)에 넣는 것뿐이다(사람 결정 2026-11-04, `internal/allow`). 환경변수·플래그로 열거나 파일 위치를 바꿀 수 없다(홈은 passwd의 uid 홈, 테스트만 `allow.SetPathForTest`).
+  - 열림: `tunnel list`·`host list`·`tunnel start`(-N)·`tunnel stop`·`tunnel open`.
+- **한계**: 허용 목록을 연 사람의 셸이 `allow.yaml`을 고치는 것은 막을 수 없다. `tunnel start`는 사람이 만든 항목의 명령을 실행하므로, 항목을 만드는 쪽(허용 목록으로 연 add·edit, 또는 사람)이 신뢰 경계다.
+
 ### CLI 실행 모델 — 상태 비공유
 
 CLI 서브커맨드는 호출마다 새 프로세스로 뜬다. TUI처럼 `tunnel.Manager`에 실행 상태(`status`/`startedAt`/포트 재배정)가 메모리에 남지 않으므로, **모든 CLI 명령은 SSH ControlMaster 소켓 파일의 생존 여부(`tunnel.SocketAlive`)만으로 실행 상태를 판단한다.** `tunnel list`의 uptime은 항상 표시하지 않는다(과거 시작 시각을 알 방법이 없음). `tunnel open`은 포트 재배정 정보(`PatchPortConflicts`의 결과)를 알 수 없다 — 재배정은 그 터널을 **시작한 프로세스의 메모리에만** 남으므로, 시작 시 포트 충돌이 없었던 터널만 `tunnel open`으로 정확히 열린다.

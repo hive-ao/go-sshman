@@ -126,6 +126,29 @@ sshman config export-ssh                         # ~/.ssh/config 재생성 (TUI 
 - 비밀번호는 `--ask-password`를 붙이면 에코 없이 입력받아 OS 키체인에 저장한다 (평문 플래그 인자로는 받지 않는다).
 - **CLI는 명령마다 새 프로세스로 뜬다** — TUI처럼 실행 상태를 메모리에 유지하지 않고, SSH 소켓 파일의 생존 여부로만 판단한다. `tunnel open`은 시작 시 포트 충돌이 없었던 터널만 정확히 연다 (자세한 제약은 `docs/design.md` "CLI 실행 모델" 참고).
 
+### 에이전트·스크립트용 (`--agent`)
+
+`--agent`(또는 `--json`)를 붙이면 hive CLI 공통 JSON 봉투로 낸다. MCP 서버(`sshman-mcp`)가 이 모드로 부른다.
+
+```bash
+sshman --agent tunnel list                # {"status":"success","data":[…],"meta":{"total":N}}
+sshman --agent tunnel start dev-vault     # 포트 포워딩(-N) 터널만
+```
+
+실패는 `{"status":"error","error":{"code","message","human_command"}}`이고 종료 코드는 `usage`·`not_found` 2, `failed` 1, `refused`·`not_allowed` 4다. `--agent`는 질문하지 않고 터미널을 기다리지 않는다.
+
+- **늘 거부(`refused`)**: TUI, `host connect`, 대화형 터널의 `tunnel start`, `--ask-password` — 터미널이 필요하다. 응답의 `human_command`를 사람이 직접 실행한다.
+- **기본으로 막힘(`not_allowed`)**: `tunnel add`·`tunnel edit`·`tunnel rm`·`host add`·`host edit`·`host rm`·`config export-ssh`. 터널 항목은 실행할 명령을 담고 있어(`--command`) 이후 `tunnel start`가 그것을 실행하므로, 에이전트가 항목을 쓰는 것은 임의 명령 실행이다. `rm`은 저장된 비밀번호도 지운다. 사람이 `~/.config/hive-cli/allow.yaml`에 넣은 것만 열린다(에이전트는 이 파일을 고치지 않는다):
+
+  ```yaml
+  sshman:
+    - tunnel add
+    - tunnel rm
+  ```
+
+  환경변수나 플래그로는 열 수 없고, 파일 위치도 바꿀 수 없다(홈은 `$HOME`이 아니라 계정 정보에서 읽는다).
+- 조회(`tunnel list`·`host list`)·`tunnel start`(-N)·`tunnel stop`·`tunnel open`은 열려 있다. 비밀번호 값은 어떤 출력에도 나오지 않는다.
+
 ## SSH 접속 시 비밀번호 자동 입력
 
 SSH 비대칭 키 없이도, 호스트/터널 추가·수정 폼의 **비밀번호** 필드에 값을 입력해두면 접속 시 `sshpass`가

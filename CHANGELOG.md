@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 2026-11-05
+
+에이전트·스크립트용 `--agent`(`--json`) 추가(sshman-mcp 기반) — hive CLI 공통 JSON 봉투, 질문·터미널 대기 없음. TUI·`host connect`·대화형 터널의 `tunnel start`·`--ask-password`는 늘 거부, `tunnel/host add·edit·rm`·`config export-ssh`는 공용 허용 목록(`~/.config/hive-cli/allow.yaml`의 `sshman:`)에 있을 때만(터널 항목이 실행 명령을 담아 항목 쓰기가 임의 실행이라서). 사람이 쓰는 기존 동작은 그대로.
+
 ## 2026-09-07
 
 CLI 직접 명령(비-TUI) 지원 추가 — `sshman tunnel {list,start,stop,add,edit,rm,open}`, `sshman host {list,connect,add,edit,rm}`, `sshman config export-ssh`로 TUI의 모든 조작을 셸에서 직접 호출 가능. 인자 없는 `sshman`은 그대로 TUI 실행(`sshman tui`와 동일). `--output human|json` 지원.

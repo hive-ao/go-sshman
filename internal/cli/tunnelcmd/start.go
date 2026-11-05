@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hive-ao/go-sshman/internal/cli/agentmode"
 	"github.com/hive-ao/go-sshman/internal/cli/clictx"
 	"github.com/hive-ao/go-sshman/internal/cli/cliutil"
 	"github.com/hive-ao/go-sshman/internal/config"
@@ -32,6 +33,9 @@ func newStartCmd(ctx *clictx.Context) *cobra.Command {
 			pwKey := keychain.Key("tunnel", t.Env, t.Name)
 
 			if entry.IsInteractive() {
+				if agentmode.Enabled() {
+					return agentmode.Refused("대화형 터널은 터미널이 필요한 SSH 세션을 엽니다", "sshman tunnel start "+name)
+				}
 				sshArgs := sshrun.WithDefaultSSHOption(entry.Args, "ConnectTimeout=15")
 				warning, err := cliutil.RunForeground(entry.Command, sshArgs, pwKey)
 				printWarning(warning)
