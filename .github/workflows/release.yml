@@ -1,0 +1,56 @@
+name: release
+
+# 태그 v*를 push하면 darwin·linux × arm64·amd64 네 벌을 빌드해 이 저장소 Release에 올린다.
+# 자산 이름: sshman-<os>-<arch>. 난독화 없음.
+# workflow_dispatch: 이미 있는 태그(예: v0.1.0)를 입력하면 그 태그를 다시 빌드해 Release 자산을 덮어쓴다.
+# 새 버전 번호는 이 워크플로가 정하지 않는다 — 태그는 사람이 정한다.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "다시 빌드할 기존 태그 (예: v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+      - name: 네 벌 빌드
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for os in darwin linux; do
+            for arch in arm64 amd64; do
+              CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "out/sshman-$os-$arch" ./cmd/
+            done
+          done
+          (cd out && shasum -a 256 sshman-* > SHA256SUMS)
+          ls -l out
+      - name: Release 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --title "$TAG" --verify-tag --generate-notes
+          fi
