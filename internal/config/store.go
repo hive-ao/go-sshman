@@ -80,7 +80,6 @@ func LoadStore(configPath, sshCfgPath string) (*Store, error) {
 		if os.IsNotExist(err) {
 			s.Environments = defaultEnvironments()
 			s.Hosts = loadSSHConfigHosts(sshCfgPath)
-			s.Tunnels = DefaultTunnelEntries()
 			_ = s.Save()
 			return s, nil
 		}
@@ -116,7 +115,7 @@ func (s *Store) Save() error {
 // Host alias is formatted as "<env>-<name>" when env is set, otherwise "<name>".
 func (s *Store) WriteSSHConfig() error {
 	const begin = "# --- sshman managed hosts begin ---"
-	const end   = "# --- sshman managed hosts end ---"
+	const end = "# --- sshman managed hosts end ---"
 
 	existing := ""
 	if data, err := os.ReadFile(s.sshCfgPath); err == nil {
@@ -128,7 +127,7 @@ func (s *Store) WriteSSHConfig() error {
 	ei := strings.Index(existing, end)
 	if bi >= 0 && ei >= 0 && ei > bi {
 		before = strings.TrimRight(existing[:bi], "\n")
-		after  = strings.TrimLeft(existing[ei+len(end):], "\n")
+		after = strings.TrimLeft(existing[ei+len(end):], "\n")
 	} else {
 		before = strings.TrimRight(existing, "\n")
 	}
@@ -311,15 +310,25 @@ func loadSSHConfigHosts(path string) []HostEntry {
 			}
 			cur = &HostEntry{Name: v, Port: "40022"}
 		case "hostname":
-			if cur != nil { cur.HostName = v }
+			if cur != nil {
+				cur.HostName = v
+			}
 		case "user":
-			if cur != nil { cur.User = v }
+			if cur != nil {
+				cur.User = v
+			}
 		case "port":
-			if cur != nil { cur.Port = v }
+			if cur != nil {
+				cur.Port = v
+			}
 		case "proxyjump":
-			if cur != nil { cur.ProxyJump = v }
+			if cur != nil {
+				cur.ProxyJump = v
+			}
 		case "identityfile":
-			if cur != nil { cur.IdentityFile = v }
+			if cur != nil {
+				cur.IdentityFile = v
+			}
 		}
 	}
 	if cur != nil && cur.Name != "*" {
@@ -334,24 +343,6 @@ func loadSSHConfigHosts(path string) []HostEntry {
 
 func defaultEnvironments() []string {
 	return []string{"dev", "stage", "prod"}
-}
-
-// DefaultTunnelEntries returns the built-in tunnel list for first-run.
-func DefaultTunnelEntries() []TunnelEntry {
-	return []TunnelEntry{
-		{Env: "dev",   Name: "bastion",     Command: "ssh", Args: []string{"-p", "40022", "admin@192.0.2.10"}},
-		{Env: "stage", Name: "bastion",     Command: "ssh", Args: []string{"-p", "40022", "admin@192.0.2.20"}},
-		{Env: "prod",  Name: "bastion",     Command: "ssh", Args: []string{"-p", "40022", "admin@192.0.2.30"}},
-		{Env: "dev",   Name: "config",      Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "8888:10.0.0.1:8888", "-p", "40022", "-N", "admin@192.0.2.10"}},
-		{Env: "dev",   Name: "vault",       Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "18200:10.0.0.1:18200", "-p", "40022", "-N", "admin@192.0.2.10"}},
-		{Env: "stage", Name: "vault",       Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "18200:10.0.0.2:18200", "-p", "40022", "-N", "admin@192.0.2.20"}},
-		{Env: "dev",   Name: "eureka",      Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "18761:10.0.0.3:18761", "-p", "40022", "-N", "admin@192.0.2.10"}},
-		{Env: "prod",  Name: "eureka",      Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "18761:10.0.0.4:18761", "-p", "40022", "-N", "admin@192.0.2.30"}},
-		{Env: "dev",   Name: "activemq",    Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "8161:10.0.0.8:8161", "-p", "40022", "-N", "admin@192.0.2.10"}},
-		{Env: "dev",   Name: "new_eureka",  Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "18761:10.0.0.7:18761", "-p", "40022", "-N", "admin@192.0.2.10"}},
-		{Env: "dev",   Name: "new_sftp",    Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "40022:10.0.0.7:40022", "-p", "40022", "-N", "admin@192.0.2.10"}},
-		{Env: "dev",   Name: "config_sftp", Command: "ssh", Args: []string{"-o", "StrictHostKeyChecking=no", "-L", "40022:10.0.0.1:40022", "-p", "40022", "-N", "admin@192.0.2.10"}},
-	}
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

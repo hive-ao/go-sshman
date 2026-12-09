@@ -316,7 +316,7 @@ Hosts/Tunnels 탭 enter·space (ui) / tunnel start·host connect (cli)
 - **데몬 없음**: SSH ControlMaster에 의존하므로 sshman 종료 후에도 소켓이 남아 있으면 터널은 유지된다. 단, 상태 추적 불가 (재시작 시 Running으로 복원되지 않음).
 - **config/parser.go의 `ParseSSHConfig`**: 공개 API로 노출되어 있으나 내부에서는 `store.go`의 `loadSSHConfigHosts`(비공개)를 사용한다. 외부 소비자용 공개 API이거나 미정리 코드.
 - **Windows ControlMaster**: OpenSSH for Windows는 Unix domain socket을 지원하므로 동일 전략이 작동한다. `socketAlive()`에서 `ModeSocket` 검사만 예외 처리.
-- **기본 터널 목록**: `DefaultTunnelEntries()`에 env 필드가 포함된 DEV/STG/PROD 항목이 하드코딩되어 있다. 최초 실행 시에만 사용되며 이후 config.json이 우선한다.
+- **기본 터널 목록**: 없다. 최초 실행 시 빈 목록으로 시작하고 TUI·`tunnel add`로 추가한다.
 - **SSH alias와 ProxyJump 일관성**: alias가 `<env>-<name>` 형식이므로 ProxyJump도 동일 형식으로 저장해야 SSH config가 올바르게 생성된다. UI 폼의 placeholder에 `dev-bastion` 예시를 표시한다.
 - **비밀번호 자동 입력은 Windows 미지원**: `sshpass`가 Windows용 표준 도구가 아니어서(`plink.exe` 등
   완전히 다른 명령 체계 필요) 이번 범위에서 제외했다. `internal/sshpass`/`internal/keychain`의 Go 코드
